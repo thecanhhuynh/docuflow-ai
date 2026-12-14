@@ -1,0 +1,17 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: docuflow-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: docuflow_db
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_USER: docuflow
+      MYSQL_PASSWORD: docuflowpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:

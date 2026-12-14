@@ -1,0 +1,16 @@
+# Backend
+backend/target/
+backend/build/
+backend/.gradle/
+*.class
+*.log
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Env & IDE
+.env
+.idea/
+.vscode/
+*.iml
