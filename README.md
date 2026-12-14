@@ -32,7 +32,26 @@ npm install           # Chỉ cần chạy lần đầu
 npm run dev           # Khởi động UI tại http://localhost:5173
 ```
 
-### 4. Tắt các service Docker khi xong việc
+### 4. Kết nối Database (MySQL Workbench / CLI)
+
+#### MySQL Workbench
+Tạo connection mới với các thông số sau:
+
+| Thông số | Giá trị |
+| :--- | :--- |
+| **Connection Method** | `Standard (TCP/IP)` |
+| **Hostname** | `127.0.0.1` (hoặc `localhost`) |
+| **Port** | `3307` |
+| **Username** | `docuflow` |
+| **Password** | `docuflowpassword` |
+| **Default Schema** | `docuflow_db` |
+
+#### Kiểm tra nhanh bằng dòng lệnh (Docker CLI)
+```bash
+docker exec docuflow-mysql mysql -h 127.0.0.1 -udocuflow -pdocuflowpassword docuflow_db -e "SHOW TABLES; SELECT version, description, script, success FROM flyway_schema_history;"
+```
+
+### 5. Tắt các service Docker khi xong việc
 ```bash
 docker compose down
 ```
