@@ -30,7 +30,7 @@ public class HeavyLlmMockStrategy implements AiScoringStrategy{
         if(extractedText == null || extractedText.isBlank())
             return 0;
 
-        if(this.delayMs < 0){
+        if(this.delayMs > 0){
             try{
                 Thread.sleep(delayMs);
             }
