@@ -5,5 +5,4 @@ import com.docuflow.domain.enums.JobType;
 
 public record DocumentInput(String jobId, String fileName,
         String rawContent, JobType jobType, UserTier userTier) {
-
 }
