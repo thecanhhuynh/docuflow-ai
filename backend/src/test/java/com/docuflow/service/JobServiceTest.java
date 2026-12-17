@@ -1,0 +1,295 @@
+package com.docuflow.service;
+
+import com.docuflow.cache.EtaCalculator;
+import com.docuflow.cache.InMemoryJobTracker;
+import com.docuflow.cache.JobStatsCalculator;
+import com.docuflow.domain.enums.JobStatus;
+import com.docuflow.domain.enums.JobType;
+import com.docuflow.domain.enums.UserTier;
+import com.docuflow.domain.exception.QuotaExceededException;
+import com.docuflow.domain.exception.ResourceNotFoundException;
+import com.docuflow.dto.CreateJobRequest;
+import com.docuflow.dto.JobResponse;
+import com.docuflow.dto.JobStatsResponse;
+import com.docuflow.engine.AbstractAiProcessor;
+import com.docuflow.engine.ProcessorFactory;
+import com.docuflow.engine.model.AnalysisResult;
+import com.docuflow.engine.model.DocumentInput;
+import com.docuflow.engine.strategy.AiScoringStrategy;
+import com.docuflow.pojo.AiJobs;
+import com.docuflow.pojo.JobReports;
+import com.docuflow.pojo.Users;
+import com.docuflow.repository.AiJobsRepository;
+import com.docuflow.repository.JobReportsRepository;
+import com.docuflow.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class JobServiceTest {
+
+    @Mock
+    private AiJobsRepository aiJobsRepository;
+    @Mock
+    private JobReportsRepository jobReportsRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private ProcessorFactory processorFactory;
+    @Mock
+    private AiScoringStrategy aiScoringStrategy;
+    @Mock
+    private EtaCalculator etaCalculator;
+    @Mock
+    private InMemoryJobTracker jobTracker;
+    @Mock
+    private JobStatsCalculator statsCalculator;
+    @Mock
+    private AbstractAiProcessor mockProcessor;
+
+    private JobService jobService;
+
+    @BeforeEach
+    void setUp() {
+        jobService = new JobService(
+                aiJobsRepository,
+                jobReportsRepository,
+                userRepository,
+                processorFactory,
+                aiScoringStrategy,
+                etaCalculator,
+                jobTracker,
+                statsCalculator,
+                5,
+                100
+        );
+    }
+
+    private Users createUser(Long id, UserTier tier, int quotaUsed, LocalDate resetDate) {
+        Users user = new Users();
+        user.setId(id);
+        user.setEmail("test@docuflow.ai");
+        user.setFullName("Test User");
+        user.setTier(tier);
+        user.setDailyQuotaUsed(quotaUsed);
+        user.setQuotaResetDate(resetDate);
+        return user;
+    }
+
+    private CreateJobRequest sampleRequest() {
+        return new CreateJobRequest(
+                "resume.pdf",
+                "Java Spring Boot developer with 3 years experience in backend",
+                JobType.CV_SCORING
+        );
+    }
+
+    private AnalysisResult sampleResult() {
+        return AnalysisResult.builder()
+                .setScore(85)
+                .setSummary("Strong Java backend profile")
+                .setExtractedJson("{\"skills\":[\"Java\",\"Spring Boot\"]}")
+                .setProcessingTimeMs(150L)
+                .build();
+    }
+
+    @Test
+    void createJobSync_Success_ShouldSaveJobReportAndUpdateQuota() {
+        Users user = createUser(1L, UserTier.FREE, 2, LocalDate.now());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(processorFactory.getProcessor(JobType.CV_SCORING)).thenReturn(mockProcessor);
+        when(mockProcessor.process(any(DocumentInput.class), eq(aiScoringStrategy), any()))
+                .thenReturn(sampleResult());
+
+        JobResponse response = jobService.createJobSync(1L, sampleRequest());
+
+        assertNotNull(response.id());
+        assertEquals("resume.pdf", response.fileName());
+        assertEquals(JobType.CV_SCORING, response.jobType());
+        assertEquals(JobStatus.COMPLETED, response.status());
+        assertEquals(100, response.progress());
+        assertEquals(150L, response.processingTimeMs());
+        assertNotNull(response.report());
+        assertEquals(85, response.report().score());
+        assertEquals("Strong Java backend profile", response.report().summary());
+        assertEquals(3, user.getDailyQuotaUsed());
+
+        verify(userRepository).save(user);
+        verify(aiJobsRepository, times(2)).save(any(AiJobs.class));
+        verify(jobReportsRepository).save(any(JobReports.class));
+        verify(etaCalculator).record(150L);
+        verify(jobTracker).remove(response.id());
+    }
+
+    @Test
+    void createJobSync_NewDay_ShouldResetQuotaBeforeIncrement() {
+        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now().minusDays(1));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(processorFactory.getProcessor(JobType.CV_SCORING)).thenReturn(mockProcessor);
+        when(mockProcessor.process(any(DocumentInput.class), eq(aiScoringStrategy), any()))
+                .thenReturn(sampleResult());
+
+        JobResponse response = jobService.createJobSync(1L, sampleRequest());
+
+        assertEquals(JobStatus.COMPLETED, response.status());
+        assertEquals(1, user.getDailyQuotaUsed());
+        assertEquals(LocalDate.now(), user.getQuotaResetDate());
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void createJobSync_ProUserWithHighQuota_ShouldAllowUpToProLimit() {
+        Users proUser = createUser(2L, UserTier.PRO, 50, LocalDate.now());
+        when(userRepository.findById(2L)).thenReturn(Optional.of(proUser));
+        when(processorFactory.getProcessor(JobType.CV_SCORING)).thenReturn(mockProcessor);
+        when(mockProcessor.process(any(DocumentInput.class), eq(aiScoringStrategy), any()))
+                .thenReturn(sampleResult());
+
+        JobResponse response = jobService.createJobSync(2L, sampleRequest());
+
+        assertEquals(JobStatus.COMPLETED, response.status());
+        assertEquals(51, proUser.getDailyQuotaUsed());
+    }
+
+    @Test
+    void createJobSync_QuotaExceeded_ShouldThrowAndNotSaveJob() {
+        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        assertThrows(QuotaExceededException.class, () -> jobService.createJobSync(1L, sampleRequest()));
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(aiJobsRepository, jobReportsRepository, processorFactory, etaCalculator);
+    }
+
+    @Test
+    void createJobSync_UserNotFound_ShouldThrowResourceNotFound() {
+        when(userRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> jobService.createJobSync(99L, sampleRequest()));
+
+        verifyNoInteractions(aiJobsRepository, jobReportsRepository, processorFactory);
+    }
+
+    @Test
+    void getJobByUserId_WithoutStatus_ShouldQueryAllJobsForUser() {
+        Pageable pageable = PageRequest.of(0, 10);
+        AiJobs job = new AiJobs();
+        job.setId("job-1");
+        job.setFileName("cv.pdf");
+        job.setJobType(JobType.CV_SCORING);
+        job.setStatus(JobStatus.COMPLETED);
+        job.setProgress(100);
+        job.setCreatedAt(Instant.now());
+
+        when(aiJobsRepository.findByUserIdOrderByCreatedAtDesc(1L, pageable))
+                .thenReturn(new PageImpl<>(List.of(job)));
+
+        Page<JobResponse> page = jobService.getJobByUserId(1L, null, pageable);
+
+        assertEquals(1, page.getTotalElements());
+        assertEquals("job-1", page.getContent().getFirst().id());
+        verify(aiJobsRepository).findByUserIdOrderByCreatedAtDesc(1L, pageable);
+        verify(aiJobsRepository, never()).findByUserIdAndStatusOrderByCreatedAtDesc(any(), any(), any());
+    }
+
+    @Test
+    void getJobByUserId_WithStatus_ShouldFilterByStatus() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(aiJobsRepository.findByUserIdAndStatusOrderByCreatedAtDesc(1L, JobStatus.COMPLETED, pageable))
+                .thenReturn(Page.empty(pageable));
+
+        Page<JobResponse> page = jobService.getJobByUserId(1L, JobStatus.COMPLETED, pageable);
+
+        assertEquals(0, page.getTotalElements());
+        verify(aiJobsRepository).findByUserIdAndStatusOrderByCreatedAtDesc(1L, JobStatus.COMPLETED, pageable);
+        verify(aiJobsRepository, never()).findByUserIdOrderByCreatedAtDesc(any(), any());
+    }
+
+    @Test
+    void getJobById_Found_ShouldReturnJobResponse() {
+        AiJobs job = new AiJobs();
+        job.setId("job-123");
+        job.setFileName("contract.pdf");
+        job.setJobType(JobType.CONTRACT_AUDIT);
+        job.setStatus(JobStatus.COMPLETED);
+        job.setProgress(100);
+        when(aiJobsRepository.findById("job-123")).thenReturn(Optional.of(job));
+
+        JobResponse response = jobService.getJobById("job-123");
+
+        assertEquals("job-123", response.id());
+        assertEquals("contract.pdf", response.fileName());
+    }
+
+    @Test
+    void getJobById_NotFound_ShouldThrowResourceNotFound() {
+        when(aiJobsRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> jobService.getJobById("missing"));
+    }
+
+    @Test
+    void deleteJob_Found_ShouldDeleteAndRemoveFromTracker() {
+        AiJobs job = new AiJobs();
+        job.setId("job-del");
+        when(aiJobsRepository.findById("job-del")).thenReturn(Optional.of(job));
+
+        jobService.deleteJob("job-del");
+
+        verify(aiJobsRepository).delete(job);
+        verify(jobTracker).remove("job-del");
+    }
+
+    @Test
+    void deleteJob_NotFound_ShouldThrowResourceNotFound() {
+        when(aiJobsRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> jobService.deleteJob("missing"));
+
+        verify(aiJobsRepository, never()).delete(any());
+        verifyNoInteractions(jobTracker);
+    }
+
+    @Test
+    void getStatsByUser_ShouldDelegateToCalculators() {
+        AiJobs job = new AiJobs();
+        job.setJobType(JobType.CV_SCORING);
+        job.setProcessingTimeMs(200L);
+
+        JobReports report = new JobReports();
+        report.setJob(job);
+        report.setScore(90);
+
+        when(jobReportsRepository.findByJobUserId(1L)).thenReturn(List.of(report));
+        when(statsCalculator.countByJobType(anyList())).thenReturn(Map.of(JobType.CV_SCORING, 1L));
+        when(statsCalculator.averageScoreByJobType(anyList())).thenReturn(Map.of(JobType.CV_SCORING, 90.0));
+        when(statsCalculator.overallAverageScore(anyList())).thenReturn(90.0);
+        when(etaCalculator.getEstimatedTimeMs()).thenReturn(200L);
+
+        JobStatsResponse stats = jobService.getStatsByUser(1L);
+
+        assertEquals(1L, stats.countByJobType().get(JobType.CV_SCORING));
+        assertEquals(90.0, stats.averageScoreByJobType().get(JobType.CV_SCORING));
+        assertEquals(90.0, stats.overallAverageScore());
+        assertEquals(200L, stats.estimatedTimeMs());
+    }
+}
