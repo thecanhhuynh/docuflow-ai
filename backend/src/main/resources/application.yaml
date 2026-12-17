@@ -12,3 +12,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+app:
+  mode:
+    async-enabled: false
+  quota:
+    free-daily-limit: 5
+    pro-daily-limit: 100

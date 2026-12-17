@@ -1,0 +1,193 @@
+package com.docuflow.service;
+
+
+import com.docuflow.cache.EtaCalculator;
+import com.docuflow.cache.InMemoryJobTracker;
+import com.docuflow.cache.JobStatsCalculator;
+import com.docuflow.domain.enums.JobStatus;
+import com.docuflow.domain.enums.UserTier;
+import com.docuflow.domain.exception.QuotaExceededException;
+import com.docuflow.domain.exception.ResourceNotFoundException;
+import com.docuflow.dto.CreateJobRequest;
+import com.docuflow.dto.JobReportResponse;
+import com.docuflow.dto.JobResponse;
+import com.docuflow.dto.JobStatsResponse;
+import com.docuflow.engine.AbstractAiProcessor;
+import com.docuflow.engine.ProcessorFactory;
+import com.docuflow.engine.model.AnalysisResult;
+import com.docuflow.engine.model.DocumentInput;
+import com.docuflow.engine.strategy.AiScoringStrategy;
+import com.docuflow.pojo.AiJobs;
+import com.docuflow.pojo.JobReports;
+import com.docuflow.pojo.Users;
+import com.docuflow.repository.AiJobsRepository;
+import com.docuflow.repository.JobReportsRepository;
+import com.docuflow.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class JobService {
+    private final AiJobsRepository aiJobsRepository;
+    private final JobReportsRepository jobReportsRepository;
+    private final UserRepository userRepository;
+    private final ProcessorFactory processorFactory;
+    private final AiScoringStrategy aiScoringStrategy;
+    private final EtaCalculator etaCalculator;
+    private final InMemoryJobTracker jobTracker;
+    private final JobStatsCalculator statsCalculator;
+    private final int freeDailyLimit;
+    private final int proDailyLimit;
+
+    public JobService(
+            AiJobsRepository aiJobsRepository,
+            JobReportsRepository jobReportsRepository,
+            UserRepository userRepository,
+            ProcessorFactory processorFactory,
+            AiScoringStrategy aiScoringStrategy,
+            EtaCalculator etaCalculator,
+            InMemoryJobTracker jobTracker,
+            JobStatsCalculator statsCalculator,
+            @Value("${app.quota.free-daily-limit:5}") int freeDailyLimit,
+            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit) {
+        this.aiJobsRepository = aiJobsRepository;
+        this.jobReportsRepository = jobReportsRepository;
+        this.userRepository = userRepository;
+        this.processorFactory = processorFactory;
+        this.aiScoringStrategy = aiScoringStrategy;
+        this.etaCalculator = etaCalculator;
+        this.jobTracker = jobTracker;
+        this.statsCalculator = statsCalculator;
+        this.freeDailyLimit = freeDailyLimit;
+        this.proDailyLimit = proDailyLimit;
+    }
+
+    @Transactional
+    public JobResponse createJobSync(Long userId, CreateJobRequest request){
+        Users user = this.userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+
+        if (user.getQuotaResetDate() == null || !user.getQuotaResetDate().equals(LocalDate.now())) {
+            user.setDailyQuotaUsed(0);
+            user.setQuotaResetDate(LocalDate.now());
+        }
+
+        int limit = user.getTier() == UserTier.PRO ?  proDailyLimit : freeDailyLimit;
+        if (user.getDailyQuotaUsed() >= limit)
+            throw new QuotaExceededException("Daily quota exceeded (" + limit + " jobs/day)");
+
+        user.setDailyQuotaUsed(user.getDailyQuotaUsed() + 1);
+        this.userRepository.save(user);
+
+        //=====
+
+        AiJobs job = new AiJobs();
+        job.setId(UUID.randomUUID().toString());
+        job.setUser(user);
+        job.setFileName(request.fileName());
+        job.setRawContent(request.rawContent());
+        job.setJobType(request.jobType());
+        job.setStatus(JobStatus.QUEUED);
+        job.setProgress(0);
+        job.setCreatedAt(Instant.now());
+
+        this.aiJobsRepository.save(job);
+        //=====
+        AbstractAiProcessor processor = processorFactory.getProcessor(request.jobType());
+        DocumentInput input = new DocumentInput(job.getId(), job.getFileName(),
+                job.getRawContent(), job.getJobType(), user.getTier());
+        AnalysisResult result = processor.process(input, aiScoringStrategy,
+                (status, progress) -> jobTracker.updateProgress(job.getId(), progress));
+        //=====
+        job.setStatus(JobStatus.COMPLETED);
+        job.setProgress(100);
+        job.setProcessingTimeMs(result.getProcessingTimeMs());
+        job.setCompletedAt(Instant.now());
+        JobReports report = new JobReports();
+        report.setJob(job);
+        report.setScore(result.getScore());
+        report.setSummary(result.getSummary());
+        report.setExtractedJson(result.getExtractedJson());
+        report.setCreatedAt(Instant.now());
+
+        job.setReport(report);
+        this.jobReportsRepository.save(report);
+        this.aiJobsRepository.save(job);
+
+        this.etaCalculator.record(result.getProcessingTimeMs());
+        this.jobTracker.remove(job.getId());
+        return toJobResponse(job);
+    }
+
+    @Transactional
+    public void deleteJob(String jobId) {
+        AiJobs job = this.aiJobsRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found with id: " + jobId));
+        this.aiJobsRepository.delete(job);
+        this.jobTracker.remove(jobId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<JobResponse> getJobByUserId(Long userId, JobStatus status, Pageable pageable){
+        if (status != null)
+            return this.aiJobsRepository.findByUserIdAndStatusOrderByCreatedAtDesc(userId, status, pageable).map(this::toJobResponse);
+        else
+            return this.aiJobsRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable).map(this::toJobResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public JobResponse getJobById(String jobId){
+        AiJobs job = this.aiJobsRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found with id: " + jobId));
+        return toJobResponse(job);
+    }
+
+    @Transactional(readOnly = true)
+    public JobStatsResponse getStatsByUser(Long userId){
+        List<JobReports> reports = this.jobReportsRepository.findByJobUserId(userId);
+
+        List<JobStatsCalculator.JobMetric> metrics = reports.stream()
+                .map(r -> new JobStatsCalculator.JobMetric(
+                        r.getJob().getJobType(), r.getScore(),
+                        r.getJob().getProcessingTimeMs() != null ? r.getJob().getProcessingTimeMs() : 0L
+                )).toList();
+
+        return new JobStatsResponse(this.statsCalculator.countByJobType(metrics),
+                this.statsCalculator.averageScoreByJobType(metrics),
+                this.statsCalculator.overallAverageScore(metrics),
+                this.etaCalculator.getEstimatedTimeMs());
+    }
+
+    private JobResponse toJobResponse(AiJobs job) {
+        JobReportResponse reportResponse = null;
+        if (job.getReport() != null) {
+            JobReports r = job.getReport();
+            reportResponse = new JobReportResponse(
+                    r.getScore(),
+                    r.getSummary(),
+                    r.getExtractedJson(),
+                    r.getCreatedAt()
+            );
+        }
+        return new JobResponse(
+                job.getId(),
+                job.getFileName(),
+                job.getJobType(),
+                job.getStatus(),
+                job.getProgress(),
+                job.getProcessingTimeMs(),
+                job.getErrorMessage(),
+                job.getCreatedAt(),
+                job.getCompletedAt(),
+                reportResponse
+        );
+    }
+}
