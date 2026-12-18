@@ -31,6 +31,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -225,35 +226,95 @@ class JobServiceTest {
     }
 
     @Test
-    void getJobById_Found_ShouldReturnJobResponse() {
+    void getJobById_OwnerAccess_ShouldReturnJobResponse() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
         AiJobs job = new AiJobs();
         job.setId("job-123");
+        job.setUser(owner);
         job.setFileName("contract.pdf");
         job.setJobType(JobType.CONTRACT_AUDIT);
         job.setStatus(JobStatus.COMPLETED);
         job.setProgress(100);
         when(aiJobsRepository.findById("job-123")).thenReturn(Optional.of(job));
 
-        JobResponse response = jobService.getJobById("job-123");
+        JobResponse response = jobService.getJobById("job-123", 1L, false);
 
         assertEquals("job-123", response.id());
         assertEquals("contract.pdf", response.fileName());
     }
 
     @Test
-    void getJobById_NotFound_ShouldThrowResourceNotFound() {
-        when(aiJobsRepository.findById("missing")).thenReturn(Optional.empty());
+    void getJobById_DifferentUserNotAdmin_ShouldThrowAccessDenied() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
+        AiJobs job = new AiJobs();
+        job.setId("job-123");
+        job.setUser(owner);
+        when(aiJobsRepository.findById("job-123")).thenReturn(Optional.of(job));
 
-        assertThrows(ResourceNotFoundException.class, () -> jobService.getJobById("missing"));
+        assertThrows(AccessDeniedException.class, () -> jobService.getJobById("job-123", 2L, false));
     }
 
     @Test
-    void deleteJob_Found_ShouldDeleteAndRemoveFromTracker() {
+    void getJobById_AdminAccessingOtherUserJob_ShouldReturnJobResponse() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
+        AiJobs job = new AiJobs();
+        job.setId("job-123");
+        job.setUser(owner);
+        job.setFileName("contract.pdf");
+        job.setJobType(JobType.CONTRACT_AUDIT);
+        job.setStatus(JobStatus.COMPLETED);
+        job.setProgress(100);
+        when(aiJobsRepository.findById("job-123")).thenReturn(Optional.of(job));
+
+        JobResponse response = jobService.getJobById("job-123", 999L, true);
+
+        assertEquals("job-123", response.id());
+    }
+
+    @Test
+    void getJobById_NotFound_ShouldThrowResourceNotFound() {
+        when(aiJobsRepository.findById("missing")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> jobService.getJobById("missing", 1L, false));
+    }
+
+    @Test
+    void deleteJob_OwnerAccess_ShouldDeleteAndRemoveFromTracker() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
         AiJobs job = new AiJobs();
         job.setId("job-del");
+        job.setUser(owner);
         when(aiJobsRepository.findById("job-del")).thenReturn(Optional.of(job));
 
-        jobService.deleteJob("job-del");
+        jobService.deleteJob("job-del", 1L, false);
+
+        verify(aiJobsRepository).delete(job);
+        verify(jobTracker).remove("job-del");
+    }
+
+    @Test
+    void deleteJob_DifferentUserNotAdmin_ShouldThrowAccessDeniedAndNotDelete() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
+        AiJobs job = new AiJobs();
+        job.setId("job-del");
+        job.setUser(owner);
+        when(aiJobsRepository.findById("job-del")).thenReturn(Optional.of(job));
+
+        assertThrows(AccessDeniedException.class, () -> jobService.deleteJob("job-del", 2L, false));
+
+        verify(aiJobsRepository, never()).delete(any());
+        verifyNoInteractions(jobTracker);
+    }
+
+    @Test
+    void deleteJob_AdminDeletingOtherUserJob_ShouldSucceed() {
+        Users owner = createUser(1L, UserTier.FREE, 0, LocalDate.now());
+        AiJobs job = new AiJobs();
+        job.setId("job-del");
+        job.setUser(owner);
+        when(aiJobsRepository.findById("job-del")).thenReturn(Optional.of(job));
+
+        jobService.deleteJob("job-del", 999L, true);
 
         verify(aiJobsRepository).delete(job);
         verify(jobTracker).remove("job-del");
@@ -263,10 +324,28 @@ class JobServiceTest {
     void deleteJob_NotFound_ShouldThrowResourceNotFound() {
         when(aiJobsRepository.findById("missing")).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> jobService.deleteJob("missing"));
+        assertThrows(ResourceNotFoundException.class, () -> jobService.deleteJob("missing", 1L, false));
 
         verify(aiJobsRepository, never()).delete(any());
         verifyNoInteractions(jobTracker);
+    }
+
+    @Test
+    void getAllJobs_ShouldReturnMappedPageOfJobResponses() {
+        Pageable pageable = PageRequest.of(0, 20);
+        AiJobs job = new AiJobs();
+        job.setId("job-admin-1");
+        job.setFileName("invoice.txt");
+        job.setJobType(JobType.INVOICE_OCR);
+        job.setStatus(JobStatus.COMPLETED);
+        job.setProgress(100);
+        when(aiJobsRepository.findAllWithReport(pageable)).thenReturn(new PageImpl<>(List.of(job)));
+
+        Page<JobResponse> page = jobService.getAllJobs(pageable);
+
+        assertEquals(1, page.getTotalElements());
+        assertEquals("job-admin-1", page.getContent().getFirst().id());
+        verify(aiJobsRepository).findAllWithReport(pageable);
     }
 
     @Test

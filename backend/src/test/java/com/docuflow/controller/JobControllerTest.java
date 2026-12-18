@@ -1,15 +1,24 @@
 package com.docuflow.controller;
 
+import com.docuflow.cache.TokenBlacklistService;
 import com.docuflow.config.SecurityConfig;
 import com.docuflow.domain.enums.JobStatus;
 import com.docuflow.domain.enums.JobType;
+import com.docuflow.domain.enums.Role;
+import com.docuflow.domain.enums.UserTier;
 import com.docuflow.domain.exception.QuotaExceededException;
 import com.docuflow.domain.exception.ResourceNotFoundException;
 import com.docuflow.dto.CreateJobRequest;
 import com.docuflow.dto.JobReportResponse;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.dto.JobStatsResponse;
+import com.docuflow.pojo.Users;
+import com.docuflow.security.JwtAuthenticationFilter;
+import com.docuflow.security.JwtService;
+import com.docuflow.security.OAuth2SuccessHandler;
 import com.docuflow.service.JobService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -17,6 +26,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
@@ -32,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = {JobController.class, GlobalExceptionHandler.class})
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtService.class, TokenBlacklistService.class})
 class JobControllerTest {
 
     @Autowired
@@ -41,8 +52,30 @@ class JobControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JwtService jwtService;
+
     @MockitoBean
     private JobService jobService;
+
+    @MockitoBean
+    private OAuth2SuccessHandler oAuth2SuccessHandler;
+
+    @MockitoBean
+    private ClientRegistrationRepository clientRegistrationRepository;
+
+    private Cookie userCookie;
+
+    @BeforeEach
+    void setUp() {
+        Users user = new Users();
+        user.setId(1L);
+        user.setEmail("user@docuflow.ai");
+        user.setRole(Role.USER);
+        user.setTier(UserTier.FREE);
+        String token = jwtService.generateToken(user);
+        userCookie = new Cookie("DOCUFLOW_TOKEN", token);
+    }
 
     private JobResponse sampleResponse() {
         return new JobResponse(
@@ -69,7 +102,7 @@ class JobControllerTest {
         when(jobService.createJobSync(eq(1L), any(CreateJobRequest.class))).thenReturn(sampleResponse());
 
         mockMvc.perform(post("/api/jobs")
-                        .header("X-User-Id", "1")
+                        .cookie(userCookie)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -83,6 +116,7 @@ class JobControllerTest {
         CreateJobRequest invalid = new CreateJobRequest("", "too short", null);
 
         mockMvc.perform(post("/api/jobs")
+                        .cookie(userCookie)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalid)))
                 .andExpect(status().isBadRequest())
@@ -103,6 +137,7 @@ class JobControllerTest {
                 .thenThrow(new QuotaExceededException("Daily quota exceeded (5 jobs/day)"));
 
         mockMvc.perform(post("/api/jobs")
+                        .cookie(userCookie)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isTooManyRequests())
@@ -116,7 +151,7 @@ class JobControllerTest {
                 .thenReturn(new PageImpl<>(List.of(sampleResponse())));
 
         mockMvc.perform(get("/api/jobs")
-                        .header("X-User-Id", "1")
+                        .cookie(userCookie)
                         .param("status", "COMPLETED")
                         .param("page", "0")
                         .param("size", "10"))
@@ -126,13 +161,24 @@ class JobControllerTest {
 
     @Test
     void getJobDetail_NotFound_ShouldReturn404() throws Exception {
-        when(jobService.getJobById("unknown"))
+        when(jobService.getJobById("unknown", 1L, false))
                 .thenThrow(new ResourceNotFoundException("Job not found with id: unknown"));
 
-        mockMvc.perform(get("/api/jobs/unknown"))
+        mockMvc.perform(get("/api/jobs/unknown").cookie(userCookie))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
+    void getJobDetail_OtherUsersJob_ShouldReturn403() throws Exception {
+        when(jobService.getJobById("other-job", 1L, false))
+                .thenThrow(new AccessDeniedException("You do not have permission to access this job"));
+
+        mockMvc.perform(get("/api/jobs/other-job").cookie(userCookie))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("FORBIDDEN"));
     }
 
     @Test
@@ -145,7 +191,7 @@ class JobControllerTest {
         );
         when(jobService.getStatsByUser(1L)).thenReturn(stats);
 
-        mockMvc.perform(get("/api/jobs/stats").header("X-User-Id", "1"))
+        mockMvc.perform(get("/api/jobs/stats").cookie(userCookie))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallAverageScore").value(85.0))
                 .andExpect(jsonPath("$.estimatedTimeMs").value(150));
@@ -153,11 +199,11 @@ class JobControllerTest {
 
     @Test
     void deleteJob_ShouldReturn204() throws Exception {
-        doNothing().when(jobService).deleteJob("job-1");
+        doNothing().when(jobService).deleteJob("job-1", 1L, false);
 
-        mockMvc.perform(delete("/api/jobs/job-1"))
+        mockMvc.perform(delete("/api/jobs/job-1").cookie(userCookie))
                 .andExpect(status().isNoContent());
 
-        verify(jobService).deleteJob("job-1");
+        verify(jobService).deleteJob("job-1", 1L, false);
     }
 }

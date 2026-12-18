@@ -26,8 +26,10 @@ import com.docuflow.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -68,6 +70,14 @@ public class JobService {
         this.statsCalculator = statsCalculator;
         this.freeDailyLimit = freeDailyLimit;
         this.proDailyLimit = proDailyLimit;
+    }
+
+    private void verifyOwnership(AiJobs job, Long requestId, boolean isAdmin){
+        if (isAdmin)
+            return;
+        if (job.getUser() == null || !job.getUser().getId().equals(requestId)){
+            throw new AccessDeniedException("You do not have permission to access this job");
+        }
     }
 
     @Transactional
@@ -128,9 +138,10 @@ public class JobService {
     }
 
     @Transactional
-    public void deleteJob(String jobId) {
+    public void deleteJob(String jobId, Long requestId, boolean isAdmin) {
         AiJobs job = this.aiJobsRepository.findById(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("Job not found with id: " + jobId));
+        verifyOwnership(job, requestId, isAdmin);
         this.aiJobsRepository.delete(job);
         this.jobTracker.remove(jobId);
     }
@@ -144,10 +155,16 @@ public class JobService {
     }
 
     @Transactional(readOnly = true)
-    public JobResponse getJobById(String jobId){
+    public JobResponse getJobById(String jobId, Long requestId, boolean isAdmin){
         AiJobs job = this.aiJobsRepository.findById(jobId)
                 .orElseThrow(() -> new ResourceNotFoundException("Job not found with id: " + jobId));
+        verifyOwnership(job, requestId, isAdmin);
         return toJobResponse(job);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<JobResponse> getAllJobs(Pageable pageable){
+        return this.aiJobsRepository.findAllWithReport(pageable).map(this::toJobResponse);
     }
 
     @Transactional(readOnly = true)

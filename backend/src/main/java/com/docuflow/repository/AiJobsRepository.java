@@ -24,4 +24,10 @@ public interface AiJobsRepository extends JpaRepository<AiJobs, String> {
     Page<AiJobs> findByUserIdAndStatusOrderByCreatedAtDesc(@Param("userId") Long userId, @Param("jobStatus") JobStatus jobStatus, Pageable pageable);
     List<AiJobs> findByStatusOrderByCreatedAtDesc(JobStatus jobStatus);
     List<AiJobs> findByUserIdAndStatus(Long userId, JobStatus jobStatus);
+
+    @Query(
+            value = "SELECT j FROM AiJobs j LEFT JOIN FETCH j.report ORDER BY j.createdAt DESC",
+            countQuery = "SELECT COUNT(j) FROM AiJobs j"
+    )
+    Page<AiJobs> findAllWithReport(Pageable pageable);
 }
