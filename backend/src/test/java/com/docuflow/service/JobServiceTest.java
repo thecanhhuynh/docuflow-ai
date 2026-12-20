@@ -65,6 +65,8 @@ class JobServiceTest {
     private JobStatsCalculator statsCalculator;
     @Mock
     private AbstractAiProcessor mockProcessor;
+    @Mock
+    private JobProgressPublisher progressPublisher;
 
     private JobService jobService;
 
@@ -80,7 +82,8 @@ class JobServiceTest {
                 jobTracker,
                 statsCalculator,
                 5,
-                100
+                100,
+                progressPublisher
         );
     }
 
@@ -137,7 +140,10 @@ class JobServiceTest {
         verify(aiJobsRepository, times(2)).save(any(AiJobs.class));
         verify(jobReportsRepository).save(any(JobReports.class));
         verify(etaCalculator).record(150L);
+        verify(jobTracker).updateProgress(response.id(), 0);
         verify(jobTracker).remove(response.id());
+        verify(progressPublisher).publishProgress(1L, response.id(), JobStatus.QUEUED, 0);
+        verify(progressPublisher).publishCompleted(1L, response.id(), 85, "Strong Java backend profile");
     }
 
     @Test

@@ -1,4 +1,12 @@
-function MetricsPanel({ user, jobsCount, stats, pollCount }) {
+function MetricsPanel({
+  user,
+  jobsCount,
+  stats,
+  transportMode = "websocket",
+  pollCount = 0,
+  wsConnected = false,
+  wsEventCount = 0,
+}) {
   const avgScore =
     typeof stats?.overallAverageScore === "number"
       ? stats.overallAverageScore.toFixed(1)
@@ -33,11 +41,21 @@ function MetricsPanel({ user, jobsCount, stats, pollCount }) {
         <div className="metric-sub">Sliding window 20 job</div>
       </div>
 
-      <div className="metric-card">
-        <div className="metric-label">HTTP Polling (1s)</div>
-        <div className="metric-value">{pollCount}</div>
-        <div className="metric-sub">Số lượt poll đã gửi</div>
-      </div>
+      {transportMode === "websocket" ? (
+        <div className="metric-card">
+          <div className="metric-label">WebSocket (STOMP)</div>
+          <div className="metric-value" style={{ color: wsConnected ? "var(--success)" : "var(--warning)" }}>
+            {wsConnected ? "CONNECTED" : "OFFLINE"}
+          </div>
+          <div className="metric-sub">Events nhận: {wsEventCount} (0 polling req/s)</div>
+        </div>
+      ) : (
+        <div className="metric-card">
+          <div className="metric-label">HTTP Polling (1s)</div>
+          <div className="metric-value">{pollCount}</div>
+          <div className="metric-sub">Số lượt poll đã gửi</div>
+        </div>
+      )}
     </div>
   );
 }

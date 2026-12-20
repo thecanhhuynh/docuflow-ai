@@ -48,6 +48,7 @@ public class JobService {
     private final JobStatsCalculator statsCalculator;
     private final int freeDailyLimit;
     private final int proDailyLimit;
+    private final JobProgressPublisher progressPublisher;
 
     public JobService(
             AiJobsRepository aiJobsRepository,
@@ -59,7 +60,7 @@ public class JobService {
             InMemoryJobTracker jobTracker,
             JobStatsCalculator statsCalculator,
             @Value("${app.quota.free-daily-limit:5}") int freeDailyLimit,
-            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit) {
+            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit, JobProgressPublisher progressPublisher) {
         this.aiJobsRepository = aiJobsRepository;
         this.jobReportsRepository = jobReportsRepository;
         this.userRepository = userRepository;
@@ -70,6 +71,7 @@ public class JobService {
         this.statsCalculator = statsCalculator;
         this.freeDailyLimit = freeDailyLimit;
         this.proDailyLimit = proDailyLimit;
+        this.progressPublisher = progressPublisher;
     }
 
     private void verifyOwnership(AiJobs job, Long requestId, boolean isAdmin){
@@ -110,12 +112,19 @@ public class JobService {
         job.setCreatedAt(Instant.now());
 
         this.aiJobsRepository.save(job);
+        this.jobTracker.updateProgress(job.getId(), 0);
+        this.progressPublisher.publishProgress(userId, job.getId(), JobStatus.QUEUED, 0);
         //=====
         AbstractAiProcessor processor = processorFactory.getProcessor(request.jobType());
+
         DocumentInput input = new DocumentInput(job.getId(), job.getFileName(),
                 job.getRawContent(), job.getJobType(), user.getTier());
+
         AnalysisResult result = processor.process(input, aiScoringStrategy,
-                (status, progress) -> jobTracker.updateProgress(job.getId(), progress));
+                (status, progress) -> {
+                    jobTracker.updateProgress(job.getId(), progress);
+                    progressPublisher.publishProgress(userId, job.getId(), status, progress);
+                });
         //=====
         job.setStatus(JobStatus.COMPLETED);
         job.setProgress(100);
@@ -134,6 +143,7 @@ public class JobService {
 
         this.etaCalculator.record(result.getProcessingTimeMs());
         this.jobTracker.remove(job.getId());
+        this.progressPublisher.publishCompleted(userId, job.getId(), result.getScore(), result.getSummary());
         return toJobResponse(job);
     }
 

@@ -1,5 +1,6 @@
 import {useCallback, useMemo, useState} from "react";
 import useJobPolling from "../hooks/useJobPolling.js";
+import useJobSocket from "../hooks/useJobSocket.js";
 import MetricsPanel from "../components/MetricsPanel.jsx";
 import UploadForm from "../components/UploadForm.jsx";
 import JobCard from "../components/JobCard.jsx";
@@ -7,16 +8,27 @@ import JobCard from "../components/JobCard.jsx";
 const STATUS_FILTERS = ["ALL", "COMPLETED", "QUEUED", "EXTRACTING", "ANALYZING", "FAILED"];
 
 function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser }) {
+  // Mặc định dùng WebSocket STOMP (Giai đoạn 5), có nút chuyển về Polling 1s để đo so sánh Thí nghiệm A
+  const [transportMode, setTransportMode] = useState("websocket");
+
+  const socketState = useJobSocket({
+    enabled: pollingEnabled && transportMode === "websocket",
+  });
+  const pollingState = useJobPolling({
+    enabled: pollingEnabled && transportMode === "polling",
+    intervalMs: 1000,
+  });
+
+  const activeFeed = transportMode === "websocket" ? socketState : pollingState;
   const {
     jobs,
     stats,
     error,
     submitting,
-    pollCount,
     submitJob,
     removeJob,
     generateSampleJobs,
-  } = useJobPolling({ enabled: pollingEnabled, intervalMs: 1000 });
+  } = activeFeed;
 
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedJob, setSelectedJob] = useState(null);
@@ -106,6 +118,22 @@ function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser })
         </div>
 
         <div className="user-bar">
+          <div className="filter-tabs" title="Chuyển đổi chế độ để so sánh Thí nghiệm A">
+            <button
+              type="button"
+              className={`filter-tab ${transportMode === "websocket" ? "active" : ""}`}
+              onClick={() => setTransportMode("websocket")}
+            >
+              WebSocket (STOMP)
+            </button>
+            <button
+              type="button"
+              className={`filter-tab ${transportMode === "polling" ? "active" : ""}`}
+              onClick={() => setTransportMode("polling")}
+            >
+              HTTP Polling (1s)
+            </button>
+          </div>
           <div className="user-info">
             <div className="user-email">{user.fullName || user.email}</div>
             <div className="user-meta">
@@ -122,7 +150,10 @@ function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser })
         user={user}
         jobsCount={allJobs.length}
         stats={stats}
-        pollCount={pollCount}
+        transportMode={transportMode}
+        pollCount={pollingState.pollCount}
+        wsConnected={socketState.wsConnected}
+        wsEventCount={socketState.wsEventCount}
       />
 
       {error && <div className="alert-error">API Error: {error}</div>}
