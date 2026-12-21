@@ -56,3 +56,25 @@ docker exec docuflow-mysql mysql -h 127.0.0.1 -udocuflow -pdocuflowpassword docu
 docker compose down
 ```
 *(Nếu muốn xóa luôn dữ liệu DB để tạo lại từ đầu: `docker compose down -v`).*
+
+---
+
+## Benchmark & Số liệu đo thực tế (Trước & Sau tối ưu)
+
+### 1. HTTP Polling (1s) vs WebSocket (STOMP)
+- **Kịch bản**: Giả lập **200 virtual users** mở Dashboard trong **10 giây** bằng [benchmark/PollingVsWsBenchmark.java](benchmark/PollingVsWsBenchmark.java) (Java 21 Virtual Threads + `HttpClient` / `WebSocket`).
+- **Lệnh chạy lại benchmark**:
+  ```bash
+  java benchmark/PollingVsWsBenchmark.java 200 10
+  ```
+
+| Chỉ số đo (200 users / 10 giây) | HTTP Polling (1s) | WebSocket (STOMP) | Cải thiện |
+| :--- | :---: | :---: | :--- |
+| **HTTP Requests gửi tới Backend** | `1,844` (`184.4 req/s`) | **`0`** (`0.0 req/s`) | **Giảm 100%** tải HTTP & MySQL khi rảnh |
+| **HTTP Avg Latency** | `569.5 ms` | `N/A` (0 HTTP req) | Tránh nghẽn HikariCP connection pool |
+| **HTTP p95 Latency** | `1,090 ms` (> 1 giây) | `N/A` | Loại bỏ độ trễ nghẽn cổ chai |
+| **Kết nối WebSocket hoạt động** | `0` | **`200 / 200`** (`0` lỗi) | Duy trì kết nối ổn định |
+| **Tổng dữ liệu truyền tải (10s)** | `567.2 KB` (~3.4 MB/phút) | **`10.0 KB`** (frame handshake) | **Giảm 98.2% băng thông** |
+
+### 2. Xử lý Đồng bộ (Sync) vs Bất đồng bộ (RabbitMQ Priority Queues)
+*(Sẽ cập nhật số liệu thực tế sau khi hoàn thiện Giai đoạn 6 & 7).*
