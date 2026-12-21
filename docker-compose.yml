@@ -12,6 +12,16 @@ services:
       - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: docuflow-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: docuflow
+      RABBITMQ_DEFAULT_PASS: docuflowpassword
+    ports:
+      - "5672:5672"
+      - "15672:15672"
 
 volumes:
   mysql_data:

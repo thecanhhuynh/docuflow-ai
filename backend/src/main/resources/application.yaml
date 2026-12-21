@@ -28,6 +28,20 @@ spring:
             client-id: ${GITHUB_CLIENT_ID:dummy-github-client-id}
             client-secret: ${GITHUB_CLIENT_SECRET:dummy-github-secret}
             scope: read:user, user:email
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:docuflow}
+    password: ${RABBITMQ_PASS:docuflowpassword}
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1000ms
+          multiplier: 2.0
+
 management:
   endpoints:
     web:

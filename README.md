@@ -62,12 +62,15 @@ docker compose down
 ## Benchmark & Số liệu đo thực tế (Trước & Sau tối ưu)
 
 ### 1. HTTP Polling (1s) vs WebSocket (STOMP)
-- **Kịch bản**: Giả lập **200 virtual users** mở Dashboard trong **10 giây** bằng [benchmark/PollingVsWsBenchmark.java](benchmark/PollingVsWsBenchmark.java) (Java 21 Virtual Threads + `HttpClient` / `WebSocket`).
+- **Kịch bản**: Giả lập **200 / 500 / 1,000 virtual users** mở Dashboard trong **10 giây** bằng [benchmark/PollingVsWsBenchmark.java](benchmark/PollingVsWsBenchmark.java) (Java 21 Virtual Threads + `HttpClient` / `WebSocket`).
 - **Lệnh chạy lại benchmark**:
   ```bash
   java benchmark/PollingVsWsBenchmark.java 200 10
+  java benchmark/PollingVsWsBenchmark.java 500 10
+  java benchmark/PollingVsWsBenchmark.java 1000 10
   ```
 
+#### Mốc 200 Virtual Users (10 giây)
 | Chỉ số đo (200 users / 10 giây) | HTTP Polling (1s) | WebSocket (STOMP) | Cải thiện |
 | :--- | :---: | :---: | :--- |
 | **HTTP Requests gửi tới Backend** | `1,844` (`184.4 req/s`) | **`0`** (`0.0 req/s`) | **Giảm 100%** tải HTTP & MySQL khi rảnh |
@@ -75,6 +78,24 @@ docker compose down
 | **HTTP p95 Latency** | `1,090 ms` (> 1 giây) | `N/A` | Loại bỏ độ trễ nghẽn cổ chai |
 | **Kết nối WebSocket hoạt động** | `0` | **`200 / 200`** (`0` lỗi) | Duy trì kết nối ổn định |
 | **Tổng dữ liệu truyền tải (10s)** | `567.2 KB` (~3.4 MB/phút) | **`10.0 KB`** (frame handshake) | **Giảm 98.2% băng thông** |
+
+#### Mốc 500 Virtual Users (10 giây)
+| Chỉ số đo (500 users / 10 giây) | HTTP Polling (1s) | WebSocket (STOMP) | Cải thiện |
+| :--- | :---: | :---: | :--- |
+| **HTTP Requests gửi tới Backend** | `4,729` (`472.9 req/s`) | **`0`** (`0.0 req/s`) | **Giảm 100%** tải HTTP & MySQL khi rảnh |
+| **HTTP Avg Latency** | `238.6 ms` | `N/A` (0 HTTP req) | Không tranh chấp DB pool |
+| **HTTP p95 Latency** | `1,427 ms` (> 1.4 giây) | `N/A` | Vượt chu kỳ polling 1s ở HTTP |
+| **Kết nối WebSocket hoạt động** | `0` | **`500 / 500`** (`0` lỗi) | Handshake TB `174.0 ms` |
+| **Tổng dữ liệu truyền tải (10s)** | `9,324.1 KB` (~54.6 MB/phút) | **`24.9 KB`** (frame handshake) | **Giảm 99.7% băng thông** |
+
+#### Mốc 1,000 Virtual Users (10 giây)
+| Chỉ số đo (1,000 users / 10 giây) | HTTP Polling (1s) | WebSocket (STOMP) | Cải thiện |
+| :--- | :---: | :---: | :--- |
+| **HTTP Requests gửi tới Backend** | `7,945` (`794.5 req/s`) | **`0`** (`0.0 req/s`) | **Giảm 100%** tải HTTP & MySQL khi rảnh |
+| **HTTP Avg Latency** | `1,139.3 ms` (> 1.1 giây) | `N/A` (0 HTTP req) | Polling bị nghẽn nặng (không đạt nổi 10k req) |
+| **HTTP p95 Latency** | `1,849 ms` (~1.85 giây) | `N/A` | Loại bỏ hoàn toàn nghẽn cổ chai |
+| **Kết nối WebSocket hoạt động** | `0` | **`1,000 / 1,000`** (`0` lỗi) | Handshake TB `316.3 ms`, giữ ổn định 1k kết nối |
+| **Tổng dữ liệu truyền tải (10s)** | `15,665.0 KB` (~91.8 MB/phút) | **`49.8 KB`** (frame handshake) | **Giảm 99.7% băng thông** |
 
 ### 2. Xử lý Đồng bộ (Sync) vs Bất đồng bộ (RabbitMQ Priority Queues)
 *(Sẽ cập nhật số liệu thực tế sau khi hoàn thiện Giai đoạn 6 & 7).*
