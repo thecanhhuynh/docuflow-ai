@@ -9,6 +9,7 @@ import com.docuflow.domain.enums.UserTier;
 import com.docuflow.domain.exception.QuotaExceededException;
 import com.docuflow.domain.exception.ResourceNotFoundException;
 import com.docuflow.dto.CreateJobRequest;
+import com.docuflow.dto.JobQueueMessage;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.dto.JobStatsResponse;
 import com.docuflow.engine.AbstractAiProcessor;
@@ -16,6 +17,7 @@ import com.docuflow.engine.ProcessorFactory;
 import com.docuflow.engine.model.AnalysisResult;
 import com.docuflow.engine.model.DocumentInput;
 import com.docuflow.engine.strategy.AiScoringStrategy;
+import com.docuflow.messaging.JobQueueProducer;
 import com.docuflow.pojo.AiJobs;
 import com.docuflow.pojo.JobReports;
 import com.docuflow.pojo.Users;
@@ -25,6 +27,8 @@ import com.docuflow.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -67,6 +71,8 @@ class JobServiceTest {
     private AbstractAiProcessor mockProcessor;
     @Mock
     private JobProgressPublisher progressPublisher;
+    @Mock
+    private JobQueueProducer jobQueueProducer;
 
     private JobService jobService;
 
@@ -83,7 +89,8 @@ class JobServiceTest {
                 statsCalculator,
                 5,
                 100,
-                progressPublisher
+                progressPublisher,
+                jobQueueProducer
         );
     }
 
@@ -376,5 +383,136 @@ class JobServiceTest {
         assertEquals(90.0, stats.averageScoreByJobType().get(JobType.CV_SCORING));
         assertEquals(90.0, stats.overallAverageScore());
         assertEquals(200L, stats.estimatedTimeMs());
+    }
+
+    @Test
+    void createJobAsync_Success_ShouldSaveQueuedJobBeforePublishingMessage() {
+        Users user = createUser(1L, UserTier.PRO, 3, LocalDate.now());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        JobResponse response = jobService.createJobAsync(1L, sampleRequest());
+
+        assertNotNull(response.id());
+        assertEquals("resume.pdf", response.fileName());
+        assertEquals(JobType.CV_SCORING, response.jobType());
+        assertEquals(JobStatus.QUEUED, response.status());
+        assertEquals(0, response.progress());
+        assertNull(response.report());
+        assertEquals(4, user.getDailyQuotaUsed());
+
+        ArgumentCaptor<JobQueueMessage> messageCaptor = ArgumentCaptor.forClass(JobQueueMessage.class);
+        InOrder inOrder = inOrder(aiJobsRepository, jobQueueProducer);
+        inOrder.verify(aiJobsRepository).save(any(AiJobs.class));
+        inOrder.verify(jobQueueProducer).publish(messageCaptor.capture());
+
+        JobQueueMessage sent = messageCaptor.getValue();
+        assertEquals(response.id(), sent.jobId());
+        assertEquals(1L, sent.userId());
+        assertEquals("test@docuflow.ai", sent.userEmail());
+        assertEquals(JobType.CV_SCORING, sent.jobType());
+        assertEquals(UserTier.PRO, sent.userTier());
+
+        verify(userRepository).save(user);
+        verify(jobTracker).updateProgress(response.id(), 0);
+        verify(progressPublisher).publishProgress(1L, response.id(), JobStatus.QUEUED, 0);
+        verifyNoInteractions(processorFactory, jobReportsRepository, etaCalculator);
+    }
+
+    @Test
+    void createJobAsync_QuotaExceeded_ShouldThrowAndNotPublishMessage() {
+        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now());
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        assertThrows(QuotaExceededException.class, () -> jobService.createJobAsync(1L, sampleRequest()));
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(aiJobsRepository, jobQueueProducer, processorFactory);
+    }
+
+    @Test
+    void getFailedJobs_ShouldReturnFailedJobsList() {
+        AiJobs failedJob = new AiJobs();
+        failedJob.setId("job-fail-1");
+        failedJob.setFileName("bad.pdf");
+        failedJob.setJobType(JobType.INVOICE_OCR);
+        failedJob.setStatus(JobStatus.FAILED);
+        failedJob.setProgress(70);
+        failedJob.setErrorMessage("AI timeout");
+        failedJob.setCreatedAt(Instant.now());
+
+        when(aiJobsRepository.findByStatusOrderByCreatedAtDesc(JobStatus.FAILED))
+                .thenReturn(List.of(failedJob));
+
+        List<JobResponse> result = jobService.getFailedJobs();
+
+        assertEquals(1, result.size());
+        assertEquals("job-fail-1", result.getFirst().id());
+        assertEquals(JobStatus.FAILED, result.getFirst().status());
+        assertEquals("AI timeout", result.getFirst().errorMessage());
+    }
+
+    @Test
+    void requeueFailedJob_Success_ShouldResetFieldsSaveBeforePublishAndEmitProgress() {
+        Users owner = createUser(7L, UserTier.PRO, 2, LocalDate.now());
+        AiJobs failedJob = new AiJobs();
+        failedJob.setId("job-fail-1");
+        failedJob.setUser(owner);
+        failedJob.setFileName("contract.pdf");
+        failedJob.setJobType(JobType.CONTRACT_AUDIT);
+        failedJob.setStatus(JobStatus.FAILED);
+        failedJob.setProgress(70);
+        failedJob.setRetryCount(3);
+        failedJob.setErrorMessage("Timeout");
+        failedJob.setCompletedAt(Instant.now());
+
+        when(aiJobsRepository.findByIdWithUser("job-fail-1")).thenReturn(Optional.of(failedJob));
+
+        JobResponse response = jobService.requeueFailedJob("job-fail-1");
+
+        assertEquals(JobStatus.QUEUED, response.status());
+        assertEquals(0, response.progress());
+        assertNull(response.errorMessage());
+        assertNull(response.completedAt());
+        assertEquals(0, failedJob.getRetryCount());
+
+        ArgumentCaptor<JobQueueMessage> messageCaptor = ArgumentCaptor.forClass(JobQueueMessage.class);
+        InOrder inOrder = inOrder(aiJobsRepository, jobQueueProducer);
+        inOrder.verify(aiJobsRepository).save(failedJob);
+        inOrder.verify(jobQueueProducer).publish(messageCaptor.capture());
+
+        JobQueueMessage sent = messageCaptor.getValue();
+        assertEquals("job-fail-1", sent.jobId());
+        assertEquals(7L, sent.userId());
+        assertEquals("test@docuflow.ai", sent.userEmail());
+        assertEquals(JobType.CONTRACT_AUDIT, sent.jobType());
+        assertEquals(UserTier.PRO, sent.userTier());
+
+        verify(jobTracker).updateProgress("job-fail-1", 0);
+        verify(progressPublisher).publishProgress(7L, "job-fail-1", JobStatus.QUEUED, 0);
+    }
+
+    @Test
+    void requeueFailedJob_NotFailedStatus_ShouldThrowIllegalStateAndNotPublish() {
+        Users owner = createUser(7L, UserTier.FREE, 1, LocalDate.now());
+        AiJobs completedJob = new AiJobs();
+        completedJob.setId("job-done-1");
+        completedJob.setUser(owner);
+        completedJob.setStatus(JobStatus.COMPLETED);
+
+        when(aiJobsRepository.findByIdWithUser("job-done-1")).thenReturn(Optional.of(completedJob));
+
+        assertThrows(IllegalStateException.class, () -> jobService.requeueFailedJob("job-done-1"));
+
+        verify(aiJobsRepository, never()).save(any());
+        verifyNoInteractions(jobQueueProducer, jobTracker, progressPublisher);
+    }
+
+    @Test
+    void requeueFailedJob_NotFound_ShouldThrowResourceNotFound() {
+        when(aiJobsRepository.findByIdWithUser("missing")).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> jobService.requeueFailedJob("missing"));
+
+        verifyNoInteractions(jobQueueProducer);
     }
 }

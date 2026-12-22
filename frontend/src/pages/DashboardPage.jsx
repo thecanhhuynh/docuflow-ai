@@ -7,7 +7,7 @@ import JobCard from "../components/JobCard.jsx";
 
 const STATUS_FILTERS = ["ALL", "COMPLETED", "QUEUED", "EXTRACTING", "ANALYZING", "FAILED"];
 
-function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser }) {
+function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser, onOpenAdminDlq }) {
   // Mặc định dùng WebSocket STOMP (Giai đoạn 5), có nút chuyển về Polling 1s để đo so sánh Thí nghiệm A
   const [transportMode, setTransportMode] = useState("websocket");
 
@@ -140,6 +140,11 @@ function DashboardPage({ user, pollingEnabled = true, onLogout, onRefreshUser })
               {user.email} · {user.role} · {user.tier}
             </div>
           </div>
+          {user.role === "ADMIN" && onOpenAdminDlq && (
+            <button type="button" className="btn btn-danger btn-sm" onClick={onOpenAdminDlq}>
+              Admin DLQ
+            </button>
+          )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout}>
             Logout
           </button>

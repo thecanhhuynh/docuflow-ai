@@ -8,6 +8,7 @@ import com.docuflow.dto.JobStatsResponse;
 import com.docuflow.security.UserPrincipal;
 import com.docuflow.service.JobService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -19,8 +20,10 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/jobs")
 public class JobController {
+    private final boolean asyncEnabled;
     private final JobService jobService;
-    public JobController(JobService jobService){
+    public JobController(@Value("${app.mode.async-enabled:false}") boolean asyncEnabled, JobService jobService){
+        this.asyncEnabled = asyncEnabled;
         this.jobService = jobService;
     }
 
@@ -37,6 +40,10 @@ public class JobController {
     public ResponseEntity<JobResponse> createJob(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody CreateJobRequest request) {
+        if (asyncEnabled){
+            JobResponse response = this.jobService.createJobAsync(principal.userId(), request);
+            return ResponseEntity.accepted().body(response);
+        }
         return ResponseEntity.ok(jobService.createJobSync(principal.userId(), request));
     }
 
@@ -55,4 +62,5 @@ public class JobController {
         this.jobService.deleteJob(id, principal.userId(), principal.isAdmin());
         return ResponseEntity.noContent().build();
     }
+
 }

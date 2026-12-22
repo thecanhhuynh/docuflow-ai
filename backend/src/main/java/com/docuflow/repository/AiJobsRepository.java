@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface AiJobsRepository extends JpaRepository<AiJobs, String> {
     @Query(
@@ -30,4 +31,7 @@ public interface AiJobsRepository extends JpaRepository<AiJobs, String> {
             countQuery = "SELECT COUNT(j) FROM AiJobs j"
     )
     Page<AiJobs> findAllWithReport(Pageable pageable);
+
+    @Query("SELECT j from AiJobs j JOIN FETCH j.user WHERE j.id = :id")
+    Optional<AiJobs> findByIdWithUser(@Param("id") String s);
 }

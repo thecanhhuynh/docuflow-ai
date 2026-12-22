@@ -213,6 +213,33 @@ docuflow-ai/
 
 ---
 
+### Bonus 1 (Nâng cao – Sau Giai đoạn 7): Transactional Outbox Pattern (Chống Dual-Write)
+*Mục tiêu: Triệt tiêu triệt để bài toán Dual-Write (MySQL lưu `QUEUED` thành công nhưng RabbitMQ mất mạng/lỗi khi `publish()` khiến job bị kẹt vĩnh viễn).*
+
+- [ ] Tạo Flyway migration `V2__add_outbox_events.sql` tạo bảng `outbox_events` (`id`, `aggregate_id`, `routing_key`, `payload` JSON, `published` BOOLEAN DEFAULT FALSE, `created_at`, `published_at`, index trên `(published, created_at)`).
+- [ ] Tạo Entity `OutboxEvent` & `OutboxEventRepository`.
+- [ ] Cập nhật `JobService.createJobAsync` & `requeueFailedJob`:
+  - Gắn lại `@Transactional` để `INSERT ai_jobs` và `INSERT outbox_events` (`published = false`) chạy **trong cùng 1 ACID transaction** của MySQL (không gọi trực tiếp `jobQueueProducer.publish(...)` trong API thread).
+- [ ] Viết `OutboxRelayScheduler` (`@Scheduled(fixedDelay = 500)`):
+  - Quét các bản ghi `published = false` (giới hạn batch, ví dụ 50 dòng/lần), đẩy lên RabbitMQ qua `JobQueueProducer`.
+  - Đẩy thành công mới cập nhật `published = true` và `published_at = Instant.now()`; nếu RabbitMQ đang lỗi thì giữ nguyên `published = false` để tự động thử lại ở chu kỳ sau.
+- [ ] **JUnit 5 Test**:
+  - Test khi `OutboxRelayScheduler` gặp lỗi RabbitMQ thì không đánh dấu `published = true`, lần chạy sau khi RabbitMQ phục hồi sẽ gửi thành công.
+  - Kết hợp Idempotency ở `AiJobWorkerService` đảm bảo *at-least-once delivery* không xử lý trùng job.
+
+---
+
+### Bonus 2 (Nâng cao – Sau Giai đoạn 7): Tích hợp Real LLM API (Gemini / Groq / Ollama)
+*Mục tiêu: Minh họa sức mạnh của Strategy Pattern — cắm AI thật vào `AbstractAiProcessor` mà không phải sửa Controller, Service, WebSocket hay RabbitMQ.*
+
+- [ ] Lấy Free API Key từ **Google AI Studio (`gemini-2.5-flash`)** hoặc **Groq (`llama-3.3-70b-versatile`)** (hoặc chạy **Ollama** local), khai báo biến môi trường trong `.env` (`AI_PROVIDER`, `GEMINI_API_KEY` / `GROQ_API_KEY`).
+- [ ] Tạo `GeminiScoringStrategy` (hoặc `OpenAiCompatibleScoringStrategy`) `implements AiScoringStrategy`, dùng Spring `RestClient` gọi API với **JSON Structured Output** để trả đúng `score` (`0–100`), `summary`, `extractedJson`.
+- [ ] Xử lý lỗi mạng / HTTP `429` / `5xx` / timeout -> wrap thành `AiInferenceTimeoutException` để tự động kích hoạt cơ chế **Retry + DLQ** của RabbitMQ.
+- [ ] Cấu hình chọn Strategy qua `application.yaml` (`app.ai.provider: mock | gemini | groq | ollama`) bằng `@ConditionalOnProperty`, mặc định giữ `mock` cho JUnit Test và Benchmark tải lớn (tránh dính rate-limit của free tier).
+- [ ] **JUnit 5 Test**: dùng `MockRestServiceServer` test parse JSON thành công và test HTTP `429`/`504` ném đúng `AiInferenceTimeoutException`.
+
+---
+
 ## 5. Kịch bản đo & Mẫu bảng ghi nhận số liệu Benchmark
 
 > Bạn có thể viết 1 class Java dùng `ExecutorService` (ngay trong package `benchmark`) hoặc dùng **k6 / JMeter** để chạy cùng 1 kịch bản cho cả bản Trước và bản Sau.

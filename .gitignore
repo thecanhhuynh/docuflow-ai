@@ -14,3 +14,6 @@ frontend/dist/
 .idea/
 .vscode/
 *.iml
+
+# Personal Study Notes
+RABBITMQ_CASE_STUDIES.md

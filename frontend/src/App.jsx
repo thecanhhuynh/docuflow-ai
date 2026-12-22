@@ -3,6 +3,7 @@ import "./App.css";
 import useAuth from "./hooks/useAuth.js";
 import LoginPage from "./pages/LoginPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
+import AdminDlqPage from "./pages/AdminDlqPage.jsx";
 
 const DEMO_USER = {
   id: 0,
@@ -18,6 +19,7 @@ const DEMO_USER = {
 function App() {
   const { user, loading, loginWithGoogle, loginWithGithub, logout, refreshUser } = useAuth();
   const [demoMode, setDemoMode] = useState(false);
+  const [activeView, setActiveView] = useState("dashboard");
 
   if (loading) {
     return (
@@ -40,18 +42,32 @@ function App() {
     );
   }
 
+  const handleLogout = () => {
+    setActiveView("dashboard");
+    if (demoMode) {
+      setDemoMode(false);
+    } else {
+      void logout();
+    }
+  };
+
+  if (activeView === "admin-dlq" && activeUser.role === "ADMIN") {
+    return (
+      <AdminDlqPage
+        user={activeUser}
+        onBack={() => setActiveView("dashboard")}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <DashboardPage
       user={activeUser}
       pollingEnabled={!demoMode}
-      onLogout={() => {
-        if (demoMode) {
-          setDemoMode(false);
-        } else {
-          void logout();
-        }
-      }}
+      onLogout={handleLogout}
       onRefreshUser={demoMode ? async () => {} : refreshUser}
+      onOpenAdminDlq={activeUser.role === "ADMIN" ? () => setActiveView("admin-dlq") : undefined}
     />
   );
 }

@@ -8,15 +8,13 @@ import com.docuflow.domain.enums.JobStatus;
 import com.docuflow.domain.enums.UserTier;
 import com.docuflow.domain.exception.QuotaExceededException;
 import com.docuflow.domain.exception.ResourceNotFoundException;
-import com.docuflow.dto.CreateJobRequest;
-import com.docuflow.dto.JobReportResponse;
-import com.docuflow.dto.JobResponse;
-import com.docuflow.dto.JobStatsResponse;
+import com.docuflow.dto.*;
 import com.docuflow.engine.AbstractAiProcessor;
 import com.docuflow.engine.ProcessorFactory;
 import com.docuflow.engine.model.AnalysisResult;
 import com.docuflow.engine.model.DocumentInput;
 import com.docuflow.engine.strategy.AiScoringStrategy;
+import com.docuflow.messaging.JobQueueProducer;
 import com.docuflow.pojo.AiJobs;
 import com.docuflow.pojo.JobReports;
 import com.docuflow.pojo.Users;
@@ -34,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -49,6 +48,7 @@ public class JobService {
     private final int freeDailyLimit;
     private final int proDailyLimit;
     private final JobProgressPublisher progressPublisher;
+    private final JobQueueProducer jobQueueProducer;
 
     public JobService(
             AiJobsRepository aiJobsRepository,
@@ -60,7 +60,7 @@ public class JobService {
             InMemoryJobTracker jobTracker,
             JobStatsCalculator statsCalculator,
             @Value("${app.quota.free-daily-limit:5}") int freeDailyLimit,
-            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit, JobProgressPublisher progressPublisher) {
+            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit, JobProgressPublisher progressPublisher, JobQueueProducer jobQueueProducer) {
         this.aiJobsRepository = aiJobsRepository;
         this.jobReportsRepository = jobReportsRepository;
         this.userRepository = userRepository;
@@ -72,6 +72,7 @@ public class JobService {
         this.freeDailyLimit = freeDailyLimit;
         this.proDailyLimit = proDailyLimit;
         this.progressPublisher = progressPublisher;
+        this.jobQueueProducer = jobQueueProducer;
     }
 
     private void verifyOwnership(AiJobs job, Long requestId, boolean isAdmin){
@@ -82,8 +83,7 @@ public class JobService {
         }
     }
 
-    @Transactional
-    public JobResponse createJobSync(Long userId, CreateJobRequest request){
+    private AiJobs createQueuedJob(Long userId, CreateJobRequest request) {
         Users user = this.userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
 
@@ -92,14 +92,13 @@ public class JobService {
             user.setQuotaResetDate(LocalDate.now());
         }
 
-        int limit = user.getTier() == UserTier.PRO ?  proDailyLimit : freeDailyLimit;
-        if (user.getDailyQuotaUsed() >= limit)
+        int limit = user.getTier() == UserTier.PRO ? proDailyLimit : freeDailyLimit;
+        if (user.getDailyQuotaUsed() >= limit) {
             throw new QuotaExceededException("Daily quota exceeded (" + limit + " jobs/day)");
+        }
 
         user.setDailyQuotaUsed(user.getDailyQuotaUsed() + 1);
         this.userRepository.save(user);
-
-        //=====
 
         AiJobs job = new AiJobs();
         job.setId(UUID.randomUUID().toString());
@@ -114,7 +113,14 @@ public class JobService {
         this.aiJobsRepository.save(job);
         this.jobTracker.updateProgress(job.getId(), 0);
         this.progressPublisher.publishProgress(userId, job.getId(), JobStatus.QUEUED, 0);
-        //=====
+        return job;
+    }
+
+    @Transactional
+    public JobResponse createJobSync(Long userId, CreateJobRequest request){
+        AiJobs job = createQueuedJob(userId, request);
+        Users user = job.getUser();
+
         AbstractAiProcessor processor = processorFactory.getProcessor(request.jobType());
 
         DocumentInput input = new DocumentInput(job.getId(), job.getFileName(),
@@ -191,6 +197,45 @@ public class JobService {
                 this.statsCalculator.averageScoreByJobType(metrics),
                 this.statsCalculator.overallAverageScore(metrics),
                 this.etaCalculator.getEstimatedTimeMs());
+    }
+
+    @Transactional(readOnly = true)
+    public List<JobResponse> getFailedJobs(){
+        return this.aiJobsRepository.findByStatusOrderByCreatedAtDesc(JobStatus.FAILED)
+                .stream().map(this::toJobResponse).toList();
+    }
+
+    public JobResponse requeueFailedJob(String jobId){
+        AiJobs job = this.aiJobsRepository.findByIdWithUser(jobId).orElseThrow(() -> new ResourceNotFoundException("Job not found with id: " + jobId));
+        Users user = job.getUser();
+        if (job.getStatus() != JobStatus.FAILED)
+            throw new IllegalStateException("Only FAILED jobs can be requeued");
+
+        job.setStatus(JobStatus.QUEUED);
+        job.setProgress(0);
+        job.setRetryCount(0);
+        job.setErrorMessage(null);
+        job.setCompletedAt(null);
+        this.aiJobsRepository.save(job);
+
+        this.jobTracker.updateProgress(job.getId(), 0);
+        this.progressPublisher.publishProgress(user.getId(), job.getId(), JobStatus.QUEUED, 0);
+
+        JobQueueMessage message = new JobQueueMessage(job.getId(), user.getId(), user.getEmail(), job.getJobType(), user.getTier());
+        jobQueueProducer.publish(message);
+        return toJobResponse(job);
+    }
+    
+    public JobResponse createJobAsync(Long userId, CreateJobRequest request){
+        AiJobs job = createQueuedJob(userId, request);
+        Users user = job.getUser();
+
+        JobQueueMessage message = new JobQueueMessage(
+                job.getId(), userId, user.getEmail(), job.getJobType(), user.getTier()
+        );
+        this.jobQueueProducer.publish(message);
+
+        return toJobResponse(job);
     }
 
     private JobResponse toJobResponse(AiJobs job) {

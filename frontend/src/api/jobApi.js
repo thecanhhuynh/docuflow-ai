@@ -19,3 +19,7 @@ export const createJob = ({ fileName, rawContent, jobType }) =>
 export const deleteJob = (jobId) => api.delete(`/api/jobs/${jobId}`);
 
 export const fetchJobStats = () => api.get("/api/jobs/stats");
+
+export const fetchAdminDlq = () => api.get("/api/admin/dlq");
+
+export const requeueDlqJob = (jobId) => api.post(`/api/admin/dlq/${jobId}/requeue`);

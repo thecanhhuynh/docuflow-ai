@@ -50,7 +50,7 @@ management:
 
 app:
   mode:
-    async-enabled: false
+    async-enabled: ${ASYNC_ENABLED:true}
   quota:
     free-daily-limit: 5
     pro-daily-limit: 100
