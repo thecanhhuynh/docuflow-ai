@@ -96,7 +96,7 @@ const useJobSocket = ({enabled = false} = {}) => {
         }
 
         void initLoad();
-        const base = API_BASE_URL;
+        const base = API_BASE_URL || window.location.origin;
         const brokerURL = `${base.replace(/^http/, "ws")}/ws`;
 
         const client = new Client({

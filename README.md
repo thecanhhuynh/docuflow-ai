@@ -7,24 +7,37 @@
 
 ---
 
-## Hướng dẫn chạy dự án (Local)
+## Hướng dẫn chạy dự án
 
-### 1. Khởi động MySQL (Docker)
-Mở Docker Desktop, sau đó chạy tại thư mục gốc `docuflow_ai`:
+### Cách 1: Chạy trọn bộ bằng Docker Compose (Khuyên dùng – 1 lệnh duy nhất)
+Mở Docker Desktop, sau đó chạy tại thư mục gốc:
 ```bash
-docker compose up -d
-docker ps
+docker compose up --build -d
+docker compose ps
 ```
-*(Đợi container `docuflow-mysql` ở trạng thái `Up`, cổng host `3307`).*
+Hệ thống sẽ tự động khởi động 4 service theo đúng thứ tự `healthcheck`:
+- **Frontend (React + Nginx Reverse Proxy)**: `http://localhost:3000`
+- **Backend API (Spring Boot 4.2 + Java 21, giới hạn `1 CPU / 512MB RAM`)**: `http://localhost:8080`
+- **RabbitMQ Management UI**: `http://localhost:15672` (`docuflow` / `docuflowpassword`)
+- **MySQL 8.0**: `localhost:3307` (`docuflow` / `docuflowpassword`, DB `docuflow_db`)
 
-### 2. Chạy Backend (Spring Boot + Gradle)
+### Cách 2: Chạy Local (Dev Mode)
+
+#### 1. Khởi động hạ tầng MySQL & RabbitMQ (Docker)
+```bash
+docker compose up -d mysql rabbitmq
+docker compose ps
+```
+*(Đợi container `docuflow-mysql` & `docuflow-rabbitmq` ở trạng thái `healthy`).*
+
+#### 2. Chạy Backend (Spring Boot + Gradle)
 ```bash
 cd backend
 gradlew.bat test      # Chạy JUnit test
 gradlew.bat bootRun   # Khởi động server tại http://localhost:8080
 ```
 
-### 3. Chạy Frontend (ReactJS + Vite)
+#### 3. Chạy Frontend (ReactJS + Vite)
 Mở một terminal khác:
 ```bash
 cd frontend
@@ -98,4 +111,27 @@ docker compose down
 | **Tổng dữ liệu truyền tải (10s)** | `15,665.0 KB` (~91.8 MB/phút) | **`49.8 KB`** (frame handshake) | **Giảm 99.7% băng thông** |
 
 ### 2. Xử lý Đồng bộ (Sync) vs Bất đồng bộ (RabbitMQ Priority Queues)
-*(Sẽ cập nhật số liệu thực tế sau khi hoàn thiện Giai đoạn 6 & 7).*
+- **Môi trường đo**: Container `docuflow-backend` giới hạn **`1.0 CPU / 512MB RAM`**, `TOMCAT_MAX_THREADS=20`, mỗi job AI mô phỏng `~1.5s`.
+- **Kịch bản đo** bằng [benchmark/SyncVsAsyncBenchmark.java](benchmark/SyncVsAsyncBenchmark.java) (Java 21 Virtual Threads):
+  - **Case Study 1 (Traffic Spike)**: Bắn đồng thời **150 request `POST /api/jobs`**.
+  - **Case Study 2 (Priority Isolation)**: User `FREE` nộp dồn **100 job**, ngay sau 500ms user `PRO` nộp 1 job -> đo thời gian hoàn tất end-to-end của job `PRO`.
+  - **Case Study 3 (Cascade Failure Isolation)**: Đo latency `GET /api/jobs` song song trong lúc hệ thống đang chịu tải spike.
+- **Lệnh chạy lại benchmark**:
+  ```bash
+  # Chế độ Sync:  ASYNC_ENABLED=false TOMCAT_MAX_THREADS=20 docker compose up -d --no-deps --force-recreate backend
+  java benchmark/SyncVsAsyncBenchmark.java SYNC <freeUserId> <proUserId> 150 100
+
+  # Chế độ Async: ASYNC_ENABLED=true TOMCAT_MAX_THREADS=20 docker compose up -d --no-deps --force-recreate backend
+  java benchmark/SyncVsAsyncBenchmark.java ASYNC <freeUserId> <proUserId> 150 100
+  ```
+
+| Chỉ số đo (`1 CPU / 512MB RAM`, `20` Tomcat threads) | Trước (`Sync - Không RabbitMQ`) | Sau (`Async - RabbitMQ Priority Queues`) | Mức cải thiện |
+| :--- | :---: | :---: | :--- |
+| **POST /api/jobs Thành công / Tổng (150 req)** | `106 / 150` | **`150 / 150`** | **Tiếp nhận 100%, không rớt job** |
+| **Tỷ lệ lỗi / Timeout (%)** | `29.3%` (`44` lỗi) | **`0.0%`** (`0` lỗi) | **Giảm 100% lỗi** |
+| **POST /api/jobs Avg Latency** | `12,222.4 ms` | **`1,449.5 ms`** | **Nhanh hơn 8.4x** (giảm `88.1%`) |
+| **POST /api/jobs P95 Latency** | `22,779 ms` | **`2,718 ms`** | **Nhanh hơn 8.4x** (giảm `88.1%`) |
+| **POST /api/jobs P99 Latency** | `22,981 ms` | **`2,812 ms`** | **Nhanh hơn 8.2x** (giảm `87.8%`) |
+| **Thông lượng tiếp nhận (Throughput)** | `4.59 req/s` (`23.11s`) | **`47.80 req/s`** (`3.14s`) | **Tăng 10.4x thông lượng** |
+| **`GET /api/jobs` trong lúc chịu tải (Case Study 3)** | `7,531.0 ms` (`1` lỗi) | **`2,779.0 ms`** (`0` lỗi) | **Nhanh hơn 2.7x, 0% lỗi** |
+| **1 job `PRO` hoàn tất giữa 100 job `FREE` (Case Study 2)** | `18,015 ms` | **`4,811 ms`** *(xử lý AI `1,654 ms` trên làn `ai.jobs.pro`)* | **Nhanh hơn 3.7x** (cô lập làn VIP) |
