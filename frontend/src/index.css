@@ -1,17 +1,27 @@
 :root {
-  --bg: #0f172a;
-  --surface: #1e293b;
-  --surface-hover: #273549;
-  --border: #334155;
-  --text: #e2e8f0;
-  --text-muted: #94a3b8;
-  --primary: #6366f1;
-  --primary-hover: #4f46e5;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --danger: #ef4444;
-  --info: #38bdf8;
+  --color-1: #F8FAFC;
+  --color-2: #E2E8F0;
+  --color-3: #3B82F6;
+  --color-4: #1E40AF;
+  --color-5: #0F172A;
+
+  --bg: var(--color-1);
+  --surface: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-hover: #e2e8f0;
+  --border: var(--color-2);
+  --text: var(--color-5);
+  --text-muted: #475569;
+  --primary: var(--color-3);
+  --primary-hover: var(--color-4);
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --info: var(--color-3);
   --radius: 12px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 10px 25px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 20px 45px rgba(15, 23, 42, 0.14);
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 }

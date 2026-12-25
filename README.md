@@ -151,3 +151,15 @@ docker compose down
 | **`GET /api/jobs` trong lúc chịu tải (Case Study 3)** | `7,680.0 ms` (`1` lỗi) | **`3,167.0 ms`** (`0` lỗi) | **Nhanh hơn 2.4x, 0% lỗi** |
 | **1 job `PRO` hoàn tất giữa 100 job `FREE` (Case Study 2)** | `18,604 ms` | **`5,407 ms`** *(xử lý AI `1,634 ms` trên làn `ai.jobs.pro`)* | **Nhanh hơn 3.4x** (cô lập làn VIP) |
 | **Dung lượng queue RabbitMQ (245 job = 12.25 MB raw)** | `N/A` | **`33.5 KB`** (`137 bytes/msg`) | **Giảm 99.7% RAM broker (Claim Check)** |
+
+---
+
+### 3. Ngưỡng chịu tải tối đa (Capacity Summary – 1 container Backend `1 CPU / 512MB RAM`)
+
+| Chế độ / Bài đo | Mức tối đa đáp ứng ổn định (`0%` lỗi) | Tốc độ tối đa đo được / lý thuyết | Điểm nghẽn (Bottleneck) khi vượt ngưỡng |
+| :--- | :---: | :---: | :--- |
+| **Benchmark #1 – HTTP Polling (1s)** | `~200 – 500` concurrent users | `~473 req/s` ổn định; tới `1,000` users (`~795 req/s`) bị nghẽn (P95 `1.85s`) | Tomcat threads + MySQL HikariCP pool (`10` connections) |
+| **Benchmark #1 – WebSocket (STOMP)** | **`1,000 – 2,000` concurrent users** | Đã kiểm chứng **`1,000 / 1,000`** kết nối (`0%` lỗi, `0` HTTP polling req) | RAM container (`512MB`) + Simple In-Memory Broker |
+| **Benchmark #2 – Sync (`POST /api/jobs`)** | **`~4 – 5 req/s`** (~`10` request đồng thời) | Đạt **`4.5 – 4.6 req/s`**; bắn `150` req đồng thời rớt **`29.3% – 30.0%`** | Giữ `@Transactional` suốt `1.5s` làm cạn `10` DB connections & `20` Tomcat threads |
+| **Benchmark #2 – Async RabbitMQ (Tiếp nhận / Burst)** | **`~42 – 48 req/s`** (~`2,500 – 2,900` job/phút) | Đã kiểm chứng **`150 / 150` req đồng thời (`0%` lỗi)** ở cả `130B` (`47.8 req/s`) & `50KB` (`42.4 req/s`) | `1.0 CPU` + HikariCP `10` connections (`INSERT` DB + verify JWT) |
+| **Benchmark #2 – Async RabbitMQ (Xử lý AI thực tế)** | **`~5.3 jobs/giây`** (`~320 jobs/phút`) | Làn `PRO` (`3–6` workers): **`~2 – 4 jobs/s`**<br>Làn `FREE` (`1–2` workers): **`~0.7 – 1.3 jobs/s`** | Tổng số consumer (`max 8` luồng) × thời gian AI (`~1.5s/job`) |

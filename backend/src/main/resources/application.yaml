@@ -28,6 +28,7 @@ spring:
             client-id: ${GITHUB_CLIENT_ID:dummy-github-client-id}
             client-secret: ${GITHUB_CLIENT_SECRET:dummy-github-secret}
             scope: read:user, user:email
+            redirect-uri: "${GITHUB_REDIRECT_URI:{baseUrl}/login/oauth2/code/{registrationId}}"
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

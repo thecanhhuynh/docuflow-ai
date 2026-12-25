@@ -5,20 +5,8 @@ import LoginPage from "./pages/LoginPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import AdminDlqPage from "./pages/AdminDlqPage.jsx";
 
-const DEMO_USER = {
-  id: 0,
-  email: "demo@docuflow.ai",
-  fullName: "Demo Reviewer",
-  provider: "GOOGLE",
-  role: "USER",
-  tier: "FREE",
-  dailyQuotaUsed: 2,
-  dailyQuotaLimit: 5,
-};
-
 function App() {
   const { user, loading, loginWithGoogle, loginWithGithub, logout, refreshUser } = useAuth();
-  const [demoMode, setDemoMode] = useState(false);
   const [activeView, setActiveView] = useState("dashboard");
 
   if (loading) {
@@ -30,31 +18,24 @@ function App() {
     );
   }
 
-  const activeUser = user || (demoMode ? DEMO_USER : null);
-
-  if (!activeUser) {
+  if (!user) {
     return (
       <LoginPage
         onLoginGoogle={loginWithGoogle}
         onLoginGithub={loginWithGithub}
-        onDemoPreview={() => setDemoMode(true)}
       />
     );
   }
 
   const handleLogout = () => {
     setActiveView("dashboard");
-    if (demoMode) {
-      setDemoMode(false);
-    } else {
-      void logout();
-    }
+    void logout();
   };
 
-  if (activeView === "admin-dlq" && activeUser.role === "ADMIN") {
+  if (activeView === "admin-dlq" && user.role === "ADMIN") {
     return (
       <AdminDlqPage
-        user={activeUser}
+        user={user}
         onBack={() => setActiveView("dashboard")}
         onLogout={handleLogout}
       />
@@ -63,11 +44,10 @@ function App() {
 
   return (
     <DashboardPage
-      user={activeUser}
-      pollingEnabled={!demoMode}
+      user={user}
       onLogout={handleLogout}
-      onRefreshUser={demoMode ? async () => {} : refreshUser}
-      onOpenAdminDlq={activeUser.role === "ADMIN" ? () => setActiveView("admin-dlq") : undefined}
+      onRefreshUser={refreshUser}
+      onOpenAdminDlq={user.role === "ADMIN" ? () => setActiveView("admin-dlq") : undefined}
     />
   );
 }

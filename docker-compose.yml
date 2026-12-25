@@ -66,6 +66,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-docuflow-ai-super-secret-jwt-key-minimum-32-chars!}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000/dashboard}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      GITHUB_REDIRECT_URI: ${GITHUB_REDIRECT_URI:-http://localhost:8080/login/oauth2/code/github}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
       interval: 10s

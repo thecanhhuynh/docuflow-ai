@@ -1,61 +1,61 @@
-function MetricsPanel({
-  user,
-  jobsCount,
-  stats,
-  transportMode = "websocket",
-  pollCount = 0,
-  wsConnected = false,
-  wsEventCount = 0,
-}) {
+function MetricsPanel({ user, jobsCount, activeCount = 0, stats }) {
   const avgScore =
     typeof stats?.overallAverageScore === "number"
       ? stats.overallAverageScore.toFixed(1)
-      : "0.0";
+      : "—";
   const etaMs = typeof stats?.estimatedTimeMs === "number" ? stats.estimatedTimeMs : 0;
+  const etaDisplay = etaMs > 0 ? `${(etaMs / 1000).toFixed(1)}s` : "—";
+
+  const quotaUsed = user.dailyQuotaUsed ?? 0;
+  const quotaLimit = user.dailyQuotaLimit ?? 5;
+  const quotaPct = Math.min(100, Math.round((quotaUsed / Math.max(quotaLimit, 1)) * 100));
 
   return (
     <div className="metrics-grid">
       <div className="metric-card">
-        <div className="metric-label">Daily Quota ({user.tier})</div>
+        <div className="metric-top">
+          <span className="metric-label">Hạn mức hôm nay</span>
+          <span className={`tier-pill tier-${user.tier}`}>{user.tier}</span>
+        </div>
         <div className="metric-value">
-          {user.dailyQuotaUsed} / {user.dailyQuotaLimit}
+          {quotaUsed} <span className="metric-denom">/ {quotaLimit}</span>
         </div>
-        <div className="metric-sub">Giới hạn nộp trong ngày</div>
+        <div className="quota-bar">
+          <div
+            className={`quota-bar-fill ${quotaPct >= 90 ? "quota-warn" : ""}`}
+            style={{ width: `${quotaPct}%` }}
+          />
+        </div>
       </div>
 
       <div className="metric-card">
-        <div className="metric-label">Tổng số Job</div>
+        <div className="metric-top">
+          <span className="metric-label">Tổng tài liệu</span>
+        </div>
         <div className="metric-value">{jobsCount}</div>
-        <div className="metric-sub">Hiển thị trên Live Board</div>
+        <div className="metric-sub">
+          {activeCount > 0 ? `${activeCount} tài liệu đang xử lý` : "Tất cả đã cập nhật"}
+        </div>
       </div>
 
       <div className="metric-card">
-        <div className="metric-label">Điểm trung bình</div>
-        <div className="metric-value">{avgScore}</div>
-        <div className="metric-sub">Thang điểm 0 – 100</div>
+        <div className="metric-top">
+          <span className="metric-label">Điểm AI trung bình</span>
+        </div>
+        <div className="metric-value">
+          {avgScore}
+          {avgScore !== "—" && <span className="metric-denom"> / 100</span>}
+        </div>
+        <div className="metric-sub">Đánh giá chất lượng tài liệu</div>
       </div>
 
       <div className="metric-card">
-        <div className="metric-label">ETA ước tính</div>
-        <div className="metric-value">{etaMs} ms</div>
-        <div className="metric-sub">Sliding window 20 job</div>
+        <div className="metric-top">
+          <span className="metric-label">Thời gian xử lý TB</span>
+        </div>
+        <div className="metric-value">{etaDisplay}</div>
+        <div className="metric-sub">Ước tính từ các tài liệu gần nhất</div>
       </div>
-
-      {transportMode === "websocket" ? (
-        <div className="metric-card">
-          <div className="metric-label">WebSocket (STOMP)</div>
-          <div className="metric-value" style={{ color: wsConnected ? "var(--success)" : "var(--warning)" }}>
-            {wsConnected ? "CONNECTED" : "OFFLINE"}
-          </div>
-          <div className="metric-sub">Events nhận: {wsEventCount} (0 polling req/s)</div>
-        </div>
-      ) : (
-        <div className="metric-card">
-          <div className="metric-label">HTTP Polling (1s)</div>
-          <div className="metric-value">{pollCount}</div>
-          <div className="metric-sub">Số lượt poll đã gửi</div>
-        </div>
-      )}
     </div>
   );
 }
