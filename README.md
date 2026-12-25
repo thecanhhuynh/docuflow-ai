@@ -119,12 +119,15 @@ docker compose down
 - **Lệnh chạy lại benchmark**:
   ```bash
   # Chế độ Sync:  ASYNC_ENABLED=false TOMCAT_MAX_THREADS=20 docker compose up -d --no-deps --force-recreate backend
-  java benchmark/SyncVsAsyncBenchmark.java SYNC <freeUserId> <proUserId> 150 100
+  java benchmark/SyncVsAsyncBenchmark.java SYNC <freeUserId> <proUserId> 150 100 http://localhost:8080 130
+  java benchmark/SyncVsAsyncBenchmark.java SYNC-50K <freeUserId> <proUserId> 150 100 http://localhost:8080 50000
 
   # Chế độ Async: ASYNC_ENABLED=true TOMCAT_MAX_THREADS=20 docker compose up -d --no-deps --force-recreate backend
-  java benchmark/SyncVsAsyncBenchmark.java ASYNC <freeUserId> <proUserId> 150 100
+  java benchmark/SyncVsAsyncBenchmark.java ASYNC <freeUserId> <proUserId> 150 100 http://localhost:8080 130
+  java benchmark/SyncVsAsyncBenchmark.java ASYNC-50K <freeUserId> <proUserId> 150 100 http://localhost:8080 50000
   ```
 
+#### Kịch bản A: Payload nhẹ (~130 ký tự / tài liệu)
 | Chỉ số đo (`1 CPU / 512MB RAM`, `20` Tomcat threads) | Trước (`Sync - Không RabbitMQ`) | Sau (`Async - RabbitMQ Priority Queues`) | Mức cải thiện |
 | :--- | :---: | :---: | :--- |
 | **POST /api/jobs Thành công / Tổng (150 req)** | `106 / 150` | **`150 / 150`** | **Tiếp nhận 100%, không rớt job** |
@@ -135,3 +138,16 @@ docker compose down
 | **Thông lượng tiếp nhận (Throughput)** | `4.59 req/s` (`23.11s`) | **`47.80 req/s`** (`3.14s`) | **Tăng 10.4x thông lượng** |
 | **`GET /api/jobs` trong lúc chịu tải (Case Study 3)** | `7,531.0 ms` (`1` lỗi) | **`2,779.0 ms`** (`0` lỗi) | **Nhanh hơn 2.7x, 0% lỗi** |
 | **1 job `PRO` hoàn tất giữa 100 job `FREE` (Case Study 2)** | `18,015 ms` | **`4,811 ms`** *(xử lý AI `1,654 ms` trên làn `ai.jobs.pro`)* | **Nhanh hơn 3.7x** (cô lập làn VIP) |
+
+#### Kịch bản B: Payload tối đa BR-01 (50,000 ký tự ≈ 50 KB / tài liệu)
+| Chỉ số đo (`1 CPU / 512MB RAM`, `50,000` ký tự/job) | Trước (`Sync - Không RabbitMQ`) | Sau (`Async - RabbitMQ + Claim Check`) | Mức cải thiện |
+| :--- | :---: | :---: | :--- |
+| **POST /api/jobs Thành công / Tổng (150 req)** | `105 / 150` | **`150 / 150`** | **Tiếp nhận 100%, không rớt job** |
+| **Tỷ lệ lỗi / Timeout (%)** | `30.0%` (`45` lỗi) | **`0.0%`** (`0` lỗi) | **Giảm 100% lỗi** |
+| **POST /api/jobs Avg Latency** | `12,317.4 ms` | **`1,766.7 ms`** | **Nhanh hơn 7.0x** (giảm `85.7%`) |
+| **POST /api/jobs P95 Latency** | `23,041 ms` | **`3,226 ms`** | **Nhanh hơn 7.1x** (giảm `86.0%`) |
+| **POST /api/jobs P99 Latency** | `23,142 ms` | **`3,358 ms`** | **Nhanh hơn 6.9x** (giảm `85.5%`) |
+| **Thông lượng tiếp nhận (Throughput)** | `4.51 req/s` (`23.26s`) | **`42.36 req/s`** (`3.54s`) | **Tăng 9.4x thông lượng** |
+| **`GET /api/jobs` trong lúc chịu tải (Case Study 3)** | `7,680.0 ms` (`1` lỗi) | **`3,167.0 ms`** (`0` lỗi) | **Nhanh hơn 2.4x, 0% lỗi** |
+| **1 job `PRO` hoàn tất giữa 100 job `FREE` (Case Study 2)** | `18,604 ms` | **`5,407 ms`** *(xử lý AI `1,634 ms` trên làn `ai.jobs.pro`)* | **Nhanh hơn 3.4x** (cô lập làn VIP) |
+| **Dung lượng queue RabbitMQ (245 job = 12.25 MB raw)** | `N/A` | **`33.5 KB`** (`137 bytes/msg`) | **Giảm 99.7% RAM broker (Claim Check)** |

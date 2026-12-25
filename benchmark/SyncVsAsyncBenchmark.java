@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  *  - Case Study 3: Cascade Failure Isolation (GET /api/jobs latency during heavy POST spike)
  *
  * Usage:
- *   java benchmark/SyncVsAsyncBenchmark.java <modeLabel> <freeUserId> <proUserId> [spikeRequests=150] [freeFlood=100] [baseUrl=http://localhost:8080]
+ *   java benchmark/SyncVsAsyncBenchmark.java <modeLabel> <freeUserId> <proUserId> [spikeRequests=150] [freeFlood=100] [baseUrl=http://localhost:8080] [payloadChars=130]
  */
 public class SyncVsAsyncBenchmark {
 
@@ -37,17 +37,22 @@ public class SyncVsAsyncBenchmark {
     private static final Pattern ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern STATUS_PATTERN = Pattern.compile("\"status\"\\s*:\\s*\"([^\"]+)\"");
 
-    private static final String SAMPLE_BODY = """
-            {
-              "fileName": "benchmark_cv.pdf",
-              "rawContent": "Senior Java 21 Spring Boot 4 Microservices RabbitMQ MySQL Docker Kubernetes ReactJS fullstack engineer with 6 years experience.",
-              "jobType": "CV_SCORING"
-            }
-            """;
+    private static final String BASE_TEXT =
+            "Senior Java 21 Spring Boot 4 Microservices RabbitMQ MySQL Docker Kubernetes ReactJS fullstack engineer with 6 years experience. ";
+
+    private static String buildSampleBody(int targetChars) {
+        int safeLen = Math.max(20, Math.min(50_000, targetChars));
+        StringBuilder sb = new StringBuilder(safeLen);
+        while (sb.length() < safeLen) {
+            sb.append(BASE_TEXT);
+        }
+        String rawContent = sb.substring(0, safeLen);
+        return "{\"fileName\":\"benchmark_cv.pdf\",\"rawContent\":\"" + rawContent + "\",\"jobType\":\"CV_SCORING\"}";
+    }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            System.out.println("Usage: java benchmark/SyncVsAsyncBenchmark.java <modeLabel> <freeUserId> <proUserId> [spikeRequests=150] [freeFlood=100] [baseUrl=http://localhost:8080]");
+            System.out.println("Usage: java benchmark/SyncVsAsyncBenchmark.java <modeLabel> <freeUserId> <proUserId> [spikeRequests=150] [freeFlood=100] [baseUrl=http://localhost:8080] [payloadChars=130]");
             return;
         }
         String modeLabel = args[0];
@@ -56,6 +61,8 @@ public class SyncVsAsyncBenchmark {
         int spikeRequests = args.length >= 4 ? Integer.parseInt(args[3]) : 150;
         int freeFloodCount = args.length >= 5 ? Integer.parseInt(args[4]) : 100;
         String baseUrl = args.length >= 6 ? args[5] : "http://localhost:8080";
+        int payloadChars = args.length >= 7 ? Integer.parseInt(args[6]) : 130;
+        String sampleBody = buildSampleBody(payloadChars);
         String jwtSecret = System.getenv().getOrDefault("JWT_SECRET", DEFAULT_JWT_SECRET);
 
         String freeJwt = generateHs256Jwt(jwtSecret, freeUserId, "bench-free@docuflow.ai", "USER", "FREE");
@@ -77,13 +84,13 @@ public class SyncVsAsyncBenchmark {
 
         System.out.println("======================================================================");
         System.out.printf("  DocuFlow AI Benchmark #2 [%s]%n", modeLabel);
-        System.out.printf("  Target: %s | Spike: %d reqs | Priority Flood: %d FREE + 1 PRO%n",
-                baseUrl, spikeRequests, freeFloodCount);
+        System.out.printf("  Target: %s | Spike: %d reqs | Priority Flood: %d FREE + 1 PRO | Payload: %,d chars%n",
+                baseUrl, spikeRequests, freeFloodCount, payloadChars);
         System.out.println("======================================================================");
 
         // Case Study 2 FIRST so PRO queue is clean
         System.out.printf("%n[1/2] Case Study 2 – Priority Isolation (%d FREE jobs + 1 PRO job)...%n", freeFloodCount);
-        PriorityResult priorityResult = runPriorityIsolation(client, baseUrl, freeJwt, proJwt, freeFloodCount);
+        PriorityResult priorityResult = runPriorityIsolation(client, baseUrl, freeJwt, proJwt, freeFloodCount, sampleBody);
         System.out.printf("      -> PRO job status: %s | HTTP status: %d | End-to-End time: %d ms (submit: %d ms)%n",
                 priorityResult.finalStatus, priorityResult.httpStatus, priorityResult.endToEndMs, priorityResult.submitMs);
 
@@ -92,7 +99,7 @@ public class SyncVsAsyncBenchmark {
 
         // Case Study 1 + 3: Traffic Spike + Concurrent GET /api/jobs probe
         System.out.printf("%n[2/2] Case Study 1 & 3 – Traffic Spike (%d concurrent POST /api/jobs + GET /api/jobs probes)...%n", spikeRequests);
-        SpikeResult spikeResult = runTrafficSpike(client, baseUrl, freeJwt, proJwt, spikeRequests);
+        SpikeResult spikeResult = runTrafficSpike(client, baseUrl, freeJwt, proJwt, spikeRequests, sampleBody);
 
         // Print Summary Table
         System.out.println("\n==================== BENCHMARK #2 SUMMARY [" + modeLabel + "] ====================");
@@ -115,7 +122,7 @@ public class SyncVsAsyncBenchmark {
     }
 
     private static PriorityResult runPriorityIsolation(
-            HttpClient client, String baseUrl, String freeJwt, String proJwt, int freeFloodCount) throws Exception {
+            HttpClient client, String baseUrl, String freeJwt, String proJwt, int freeFloodCount, String sampleBody) throws Exception {
         URI createUri = URI.create(baseUrl + "/api/jobs");
         CountDownLatch floodDone = new CountDownLatch(freeFloodCount);
 
@@ -128,7 +135,7 @@ public class SyncVsAsyncBenchmark {
                                 .header("Cookie", "DOCUFLOW_TOKEN=" + freeJwt)
                                 .header("Content-Type", "application/json")
                                 .timeout(Duration.ofSeconds(30))
-                                .POST(HttpRequest.BodyPublishers.ofString(SAMPLE_BODY))
+                                .POST(HttpRequest.BodyPublishers.ofString(sampleBody))
                                 .build();
                         client.send(req, HttpResponse.BodyHandlers.discarding());
                     } catch (Exception ignored) {
@@ -146,7 +153,7 @@ public class SyncVsAsyncBenchmark {
                     .header("Cookie", "DOCUFLOW_TOKEN=" + proJwt)
                     .header("Content-Type", "application/json")
                     .timeout(Duration.ofSeconds(60))
-                    .POST(HttpRequest.BodyPublishers.ofString(SAMPLE_BODY))
+                    .POST(HttpRequest.BodyPublishers.ofString(sampleBody))
                     .build();
 
             int httpStatus;
@@ -201,7 +208,7 @@ public class SyncVsAsyncBenchmark {
     }
 
     private static SpikeResult runTrafficSpike(
-            HttpClient client, String baseUrl, String freeJwt, String proJwt, int totalRequests) throws Exception {
+            HttpClient client, String baseUrl, String freeJwt, String proJwt, int totalRequests, String sampleBody) throws Exception {
         URI createUri = URI.create(baseUrl + "/api/jobs");
         URI listUri = URI.create(baseUrl + "/api/jobs?page=0&size=20");
 
@@ -228,7 +235,7 @@ public class SyncVsAsyncBenchmark {
                                 .header("Cookie", "DOCUFLOW_TOKEN=" + freeJwt)
                                 .header("Content-Type", "application/json")
                                 .timeout(Duration.ofSeconds(30))
-                                .POST(HttpRequest.BodyPublishers.ofString(SAMPLE_BODY))
+                                .POST(HttpRequest.BodyPublishers.ofString(sampleBody))
                                 .build();
                         HttpResponse<String> res = client.send(req, HttpResponse.BodyHandlers.ofString());
                         long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
