@@ -4,17 +4,17 @@ function LoginPage({ onLoginGoogle, onLoginGithub, sessionNotice }) {
       <div className="login-card">
         <div className="login-logo" aria-hidden="true">DF</div>
         <span className="login-badge">DocuFlow AI</span>
-        <h1>AI Document Hub</h1>
+        <h1>Trợ lý phân tích tài liệu</h1>
         <p className="login-subtitle">
-          Nền tảng phân tích &amp; chấm điểm CV, Hợp đồng và Hóa đơn theo thời gian thực.
+          Chấm điểm CV, rà soát hợp đồng và trích xuất thông tin hóa đơn nhanh chóng, chính xác.
         </p>
 
         {sessionNotice && <div className="alert-warn">{sessionNotice}</div>}
 
         <ul className="login-features">
-          <li>Trích xuất cấu trúc &amp; chấm điểm tự động thang 100</li>
-          <li>Cập nhật tiến độ trực tiếp qua WebSocket</li>
-          <li>Hàng đợi ưu tiên riêng biệt cho tài khoản PRO</li>
+          <li>Đánh giá tự động trên thang điểm 100 kèm nhận xét chi tiết</li>
+          <li>Theo dõi tiến độ phân tích trực tiếp, không cần tải lại trang</li>
+          <li>Ưu tiên xử lý tốc độ cao cho tài khoản gói Nâng cao</li>
         </ul>
 
         <div className="login-actions">

@@ -1,4 +1,5 @@
 import AppHeader from "../components/AppHeader.jsx";
+import { getRoleLabel } from "../constants/labels.js";
 
 function ForbiddenPage({ user, currentPath, onNavigate, onLogout }) {
   return (
@@ -8,14 +9,15 @@ function ForbiddenPage({ user, currentPath, onNavigate, onLogout }) {
         currentPath={currentPath}
         onNavigate={onNavigate}
         onLogout={onLogout}
-        subtitle="Kiểm soát truy cập (RBAC)"
+        subtitle="Quyền truy cập giới hạn"
       />
 
       <section className="panel forbidden-panel">
-        <div className="forbidden-code">403</div>
-        <h2>Không có quyền truy cập</h2>
+        <div className="forbidden-icon" aria-hidden="true">🔒</div>
+        <h2>Bạn không có quyền truy cập mục này</h2>
         <p className="panel-subtitle">
-          Trang quản trị chỉ dành cho tài khoản có vai trò <strong>ADMIN</strong>. Tài khoản hiện tại của bạn đang có vai trò <strong>{user.role}</strong>.
+          Khu vực này chỉ dành cho <strong>Quản trị viên</strong>. Tài khoản của bạn hiện đang là{" "}
+          <strong>{getRoleLabel(user.role)}</strong>.
         </p>
         <button
           type="button"
@@ -23,7 +25,7 @@ function ForbiddenPage({ user, currentPath, onNavigate, onLogout }) {
           style={{ marginTop: 20 }}
           onClick={() => onNavigate("/dashboard")}
         >
-          Quay về Dashboard
+          Quay về trang chính
         </button>
       </section>
     </div>

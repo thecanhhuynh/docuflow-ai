@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import useJobSocket from "../hooks/useJobSocket.js";
 import AppHeader from "../components/AppHeader.jsx";
 import MetricsPanel from "../components/MetricsPanel.jsx";
@@ -7,20 +7,19 @@ import JobCard from "../components/JobCard.jsx";
 import JobDetailModal from "../components/JobDetailModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import Toast from "../components/Toast.jsx";
+import { JOB_TYPE_OPTIONS } from "../constants/labels.js";
 import { formatApiError } from "../utils/validation.js";
 
 const STATUS_TABS = [
   { value: "ALL", label: "Tất cả" },
-  { value: "IN_PROGRESS", label: "Đang xử lý" },
+  { value: "IN_PROGRESS", label: "Đang phân tích" },
   { value: "COMPLETED", label: "Hoàn tất" },
-  { value: "FAILED", label: "Thất bại" },
+  { value: "FAILED", label: "Xử lý thất bại" },
 ];
 
-const TYPE_OPTIONS = [
+const TYPE_FILTER_OPTIONS = [
   { value: "ALL", label: "Mọi loại tài liệu" },
-  { value: "CV_SCORING", label: "CV Scoring" },
-  { value: "CONTRACT_AUDIT", label: "Contract Audit" },
-  { value: "INVOICE_OCR", label: "Invoice OCR" },
+  ...JOB_TYPE_OPTIONS,
 ];
 
 function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser }) {
@@ -32,6 +31,7 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState(null);
+  const fileNameInputRef = useRef(null);
 
   const {
     jobs,
@@ -80,7 +80,7 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
     await onRefreshUser();
     setPage(0);
     showToast(
-      `Đã tiếp nhận "${created?.fileName || payload.fileName}" vào hàng đợi xử lý AI.`,
+      `Đã tiếp nhận "${created?.fileName || payload.fileName}" và bắt đầu phân tích.`,
       "success"
     );
   };
@@ -105,6 +105,11 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
       setDeleting(false);
       setDeleteTarget(null);
     }
+  };
+
+  const handleFocusUpload = () => {
+    fileNameInputRef.current?.focus();
+    fileNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const quotaExceeded =
@@ -143,14 +148,15 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
           onSubmit={handleSubmit}
           submitting={submitting}
           quotaExceeded={quotaExceeded}
+          fileNameInputRef={fileNameInputRef}
         />
 
         <section className="panel">
           <div className="board-header">
             <div>
-              <h2>Tài liệu của bạn ({totalElements})</h2>
+              <h2>Danh sách tài liệu ({totalElements})</h2>
               <p className="panel-subtitle">
-                Tiến độ xử lý và báo cáo AI được cập nhật tự động theo thời gian thực.
+                Tiến độ và kết quả phân tích sẽ tự động cập nhật ngay khi có thay đổi.
               </p>
             </div>
             <button
@@ -176,7 +182,7 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
             >
-              {TYPE_OPTIONS.map((opt) => (
+              {TYPE_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -199,18 +205,30 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
           {loading && jobs.length === 0 ? (
             <div className="dlq-empty">
               <div className="spinner" />
-              <p>Đang tải danh sách tài liệu...</p>
+              <p>Đang tải danh sách tài liệu của bạn...</p>
             </div>
           ) : filteredJobs.length === 0 ? (
             <div className="empty-state">
               <div className="empty-title">
-                {jobs.length === 0 ? "Chưa có tài liệu nào" : "Không tìm thấy tài liệu phù hợp"}
+                {jobs.length === 0
+                  ? "Chưa có tài liệu nào được phân tích"
+                  : "Không tìm thấy tài liệu phù hợp"}
               </div>
               <p>
                 {jobs.length === 0
-                  ? "Hãy tải tệp hoặc dán nội dung ở cột bên trái để bắt đầu phân tích bằng AI."
-                  : "Thử thay đổi bộ lọc trạng thái, loại tài liệu hoặc từ khóa tìm kiếm."}
+                  ? "Hãy tải lên tài liệu đầu tiên hoặc chọn mẫu có sẵn để trải nghiệm ngay."
+                  : "Thử thay đổi bộ lọc trạng thái, loại phân tích hoặc từ khóa tìm kiếm."}
               </p>
+              {jobs.length === 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ marginTop: 14 }}
+                  onClick={handleFocusUpload}
+                >
+                  Tải lên tài liệu đầu tiên
+                </button>
+              )}
             </div>
           ) : (
             <div className="jobs-grid">
@@ -237,7 +255,7 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
               </button>
               <span className="pagination-info">
                 Trang {page + 1} / {totalPages}
-                {pageSize > 0 ? ` · ${pageSize} mục/trang` : ""}
+                {pageSize > 0 ? ` · ${pageSize} tài liệu/trang` : ""}
               </span>
               <button
                 type="button"
@@ -260,8 +278,8 @@ function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser 
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Xác nhận xóa tài liệu"
-        message={`Bạn có chắc muốn xóa tài liệu "${deleteTarget?.fileName}" cùng báo cáo AI đi kèm?`}
+        title="Xóa tài liệu này?"
+        message={`Tài liệu "${deleteTarget?.fileName}" cùng báo cáo đánh giá đi kèm sẽ bị xóa vĩnh viễn và không thể khôi phục.`}
         confirmLabel="Xóa tài liệu"
         loading={deleting}
         onConfirm={handleConfirmDelete}

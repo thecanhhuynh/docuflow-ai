@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { fetchJobDetail } from "../api/jobApi.js";
+import {
+  formatDuration,
+  formatFullDateTime,
+  getJobTypeLabel,
+  getScoreRating,
+  getStatusLabel,
+} from "../constants/labels.js";
 import { formatApiError } from "../utils/validation.js";
 
 function formatPrettyJson(raw) {
@@ -11,19 +18,11 @@ function formatPrettyJson(raw) {
   }
 }
 
-function formatDateTime(iso) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString("vi-VN");
-  } catch {
-    return iso;
-  }
-}
-
-function JobDetailModal({ jobId, initialJob, onClose }) {
+function JobDetailModal({ jobId, initialJob, isAdminView = false, onClose }) {
   const [job, setJob] = useState(initialJob || null);
   const [loading, setLoading] = useState(Boolean(jobId));
   const [error, setError] = useState(null);
+  const [showTechnical, setShowTechnical] = useState(isAdminView);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -81,12 +80,14 @@ function JobDetailModal({ jobId, initialJob, onClose }) {
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h3>{job?.fileName || "Chi tiết tài liệu"}</h3>
+            <h3>{job?.fileName || "Kết quả phân tích tài liệu"}</h3>
             <div className="modal-meta">
-              {job?.jobType && <span className="badge badge-type">{job.jobType}</span>}
-              {job?.status && <span className={`badge badge-${job.status}`}>{job.status}</span>}
-              {job?.processingTimeMs != null && (
-                <span>Xử lý: {(job.processingTimeMs / 1000).toFixed(2)}s</span>
+              {job?.jobType && <span className="badge badge-type">{getJobTypeLabel(job.jobType)}</span>}
+              {job?.status && (
+                <span className={`badge badge-${job.status}`}>{getStatusLabel(job.status)}</span>
+              )}
+              {job?.processingTimeMs != null && job.processingTimeMs > 0 && (
+                <span>Thời gian xử lý: {formatDuration(job.processingTimeMs)}</span>
               )}
             </div>
           </div>
@@ -98,7 +99,7 @@ function JobDetailModal({ jobId, initialJob, onClose }) {
         {loading && !job?.report?.extractedJson && (
           <div className="dlq-empty" style={{ padding: "24px 0" }}>
             <div className="spinner" />
-            <p>Đang tải chi tiết báo cáo từ máy chủ...</p>
+            <p>Đang tải báo cáo chi tiết...</p>
           </div>
         )}
 
@@ -113,40 +114,29 @@ function JobDetailModal({ jobId, initialJob, onClose }) {
 
         {job && (
           <>
-            <div className="detail-meta-grid">
-              <div>
-                <span className="detail-meta-label">Mã Job</span>
-                <span className="dlq-mono">{job.id}</span>
-              </div>
-              <div>
-                <span className="detail-meta-label">Thời điểm tạo</span>
-                <span>{formatDateTime(job.createdAt)}</span>
-              </div>
-              <div>
-                <span className="detail-meta-label">Hoàn tất lúc</span>
-                <span>{formatDateTime(job.completedAt)}</span>
-              </div>
-              <div>
-                <span className="detail-meta-label">Tiến độ</span>
-                <span>{job.progress ?? 0}%</span>
-              </div>
-            </div>
-
-            {job.errorMessage && (
-              <div className="alert-error" style={{ marginTop: 12 }}>
-                <strong>Chi tiết lỗi:</strong> {job.errorMessage}
+            {job.status === "FAILED" && (
+              <div className="alert-error" style={{ marginBottom: 16 }}>
+                <strong>Không thể hoàn tất phân tích.</strong>{" "}
+                {isAdminView && job.errorMessage
+                  ? `Chi tiết hệ thống: ${job.errorMessage}`
+                  : "Vui lòng kiểm tra lại nội dung tài liệu hoặc gửi phân tích lại sau."}
               </div>
             )}
 
             {job.report ? (
               <>
                 <div className="report-score-banner">
-                  <div>
-                    <div className="report-score-label">Điểm đánh giá AI</div>
-                    <div className="report-score-number">
-                      {job.report.score ?? 0}
-                      <span> / 100</span>
+                  <div className="report-score-head">
+                    <div>
+                      <div className="report-score-label">Kết quả đánh giá</div>
+                      <div className="report-score-number">
+                        {job.report.score ?? 0}
+                        <span> / 100 điểm</span>
+                      </div>
                     </div>
+                    <span className="score-rating-pill">
+                      {getScoreRating(job.report.score)}
+                    </span>
                   </div>
                   <div className="report-score-bar">
                     <div
@@ -157,33 +147,78 @@ function JobDetailModal({ jobId, initialJob, onClose }) {
                 </div>
 
                 <div className="report-section">
-                  <h4>Tóm tắt phân tích</h4>
+                  <h4>Nhận xét tổng quan</h4>
                   <p className="report-summary">{job.report.summary}</p>
-                </div>
-
-                <div className="report-section">
-                  <div className="label-row">
-                    <h4>Dữ liệu trích xuất (JSON)</h4>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleCopyJson}
-                    >
-                      {copied ? "Đã sao chép!" : "Sao chép JSON"}
-                    </button>
-                  </div>
-                  <pre className="json-box">
-                    {formatPrettyJson(job.report.extractedJson)}
-                  </pre>
                 </div>
               </>
             ) : (
               !loading && (
-                <div className="empty-state" style={{ marginTop: 12, padding: "24px 16px" }}>
-                  Tài liệu này chưa có báo cáo kết quả.
+                <div className="empty-state" style={{ marginBottom: 16, padding: "24px 16px" }}>
+                  {job.status === "FAILED"
+                    ? "Tài liệu chưa có báo cáo đánh giá."
+                    : "Tài liệu đang trong quá trình xử lý. Kết quả sẽ tự động hiển thị khi hoàn tất."}
                 </div>
               )
             )}
+
+            {/* Progressive Disclosure: Chi tiết kỹ thuật & dữ liệu trích xuất */}
+            <div className="tech-disclosure">
+              <button
+                type="button"
+                className="tech-toggle-btn"
+                onClick={() => setShowTechnical((v) => !v)}
+              >
+                <span>{showTechnical ? "Ẩn chi tiết kỹ thuật" : "Xem chi tiết kỹ thuật"}</span>
+                <span>{showTechnical ? "▲" : "▼"}</span>
+              </button>
+
+              {showTechnical && (
+                <div className="tech-disclosure-body">
+                  <div className="detail-meta-grid">
+                    <div>
+                      <span className="detail-meta-label">Mã yêu cầu</span>
+                      <span className="dlq-mono">{job.id}</span>
+                    </div>
+                    <div>
+                      <span className="detail-meta-label">Thời điểm gửi</span>
+                      <span>{formatFullDateTime(job.createdAt)}</span>
+                    </div>
+                    <div>
+                      <span className="detail-meta-label">Hoàn tất lúc</span>
+                      <span>{formatFullDateTime(job.completedAt)}</span>
+                    </div>
+                    <div>
+                      <span className="detail-meta-label">Tiến độ</span>
+                      <span>{job.progress ?? 0}%</span>
+                    </div>
+                  </div>
+
+                  {job.errorMessage && !isAdminView && (
+                    <div className="alert-warn" style={{ marginBottom: 12 }}>
+                      <strong>Thông tin lỗi kỹ thuật:</strong> {job.errorMessage}
+                    </div>
+                  )}
+
+                  {job.report?.extractedJson && (
+                    <div className="report-section" style={{ marginBottom: 0 }}>
+                      <div className="label-row">
+                        <h4>Dữ liệu trích xuất chi tiết</h4>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleCopyJson}
+                        >
+                          {copied ? "Đã sao chép!" : "Sao chép dữ liệu chi tiết"}
+                        </button>
+                      </div>
+                      <pre className="json-box">
+                        {formatPrettyJson(job.report.extractedJson)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>

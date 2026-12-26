@@ -1,32 +1,11 @@
 import { memo } from "react";
-
-const JOB_TYPE_LABELS = {
-  CV_SCORING: "CV Scoring",
-  CONTRACT_AUDIT: "Contract Audit",
-  INVOICE_OCR: "Invoice OCR",
-};
-
-const STATUS_LABELS = {
-  QUEUED: "Đang chờ",
-  EXTRACTING: "Trích xuất",
-  ANALYZING: "Đang phân tích",
-  COMPLETED: "Hoàn tất",
-  FAILED: "Thất bại",
-};
-
-function formatDateTime(iso) {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleString("vi-VN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      day: "2-digit",
-      month: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
+import {
+  formatDuration,
+  formatShortDateTime,
+  getJobTypeLabel,
+  getScoreRating,
+  getStatusLabel,
+} from "../constants/labels.js";
 
 function JobCard({ job, onViewReport, onDelete }) {
   const isCompleted = job.status === "COMPLETED";
@@ -40,14 +19,12 @@ function JobCard({ job, onViewReport, onDelete }) {
         <div className="job-filename" title={job.fileName}>
           {job.fileName}
         </div>
-        <span className={`badge badge-${job.status}`}>
-          {STATUS_LABELS[job.status] || job.status}
-        </span>
+        <span className={`badge badge-${job.status}`}>{getStatusLabel(job.status)}</span>
       </div>
 
       <div className="job-meta-row">
-        <span className="badge badge-type">{JOB_TYPE_LABELS[job.jobType] || job.jobType}</span>
-        {job.createdAt && <span className="job-time">{formatDateTime(job.createdAt)}</span>}
+        <span className="badge badge-type">{getJobTypeLabel(job.jobType)}</span>
+        {job.createdAt && <span className="job-time">{formatShortDateTime(job.createdAt)}</span>}
       </div>
 
       <div className="progress-wrap">
@@ -62,9 +39,9 @@ function JobCard({ job, onViewReport, onDelete }) {
         <span className="progress-text">{progress}%</span>
       </div>
 
-      {isFailed && job.errorMessage && (
-        <div className="job-error-msg" title={job.errorMessage}>
-          {job.errorMessage}
+      {isFailed && (
+        <div className="job-error-msg">
+          Không thể hoàn tất phân tích tài liệu này. Mở chi tiết để xem thêm thông tin.
         </div>
       )}
 
@@ -75,17 +52,20 @@ function JobCard({ job, onViewReport, onDelete }) {
       <div className="job-card-footer">
         <div className="job-score-wrap">
           {job.report ? (
-            <span className="job-score">
-              {job.report.score}
-              <span className="job-score-max">/100</span>
-            </span>
+            <>
+              <span className="job-score">
+                {job.report.score}
+                <span className="job-score-max">/100</span>
+              </span>
+              <span className="score-rating-tag">{getScoreRating(job.report.score)}</span>
+            </>
           ) : (
             <span className="job-pending-label">
-              {isInProgress ? "AI đang xử lý..." : "Không có báo cáo"}
+              {isInProgress ? "Đang phân tích..." : "Chưa có kết quả"}
             </span>
           )}
           {job.processingTimeMs != null && job.processingTimeMs > 0 && (
-            <span className="job-duration">{(job.processingTimeMs / 1000).toFixed(1)}s</span>
+            <span className="job-duration">{formatDuration(job.processingTimeMs)}</span>
           )}
         </div>
 
@@ -95,7 +75,7 @@ function JobCard({ job, onViewReport, onDelete }) {
             className={`btn ${job.report ? "btn-primary" : "btn-secondary"} btn-sm`}
             onClick={() => onViewReport(job)}
           >
-            {job.report ? "Xem báo cáo" : "Chi tiết"}
+            {job.report ? "Xem kết quả" : "Chi tiết"}
           </button>
           <button
             type="button"

@@ -10,50 +10,50 @@ export function validateCreateJob({ fileName, rawContent, jobType }) {
   const trimmedContent = (rawContent || "").trim();
 
   if (!trimmedName) {
-    errors.fileName = "Tên tài liệu không được để trống.";
+    errors.fileName = "Vui lòng nhập tên tài liệu hoặc chọn tệp từ máy trước khi bắt đầu.";
   } else if (trimmedName.length > MAX_FILE_NAME_LENGTH) {
-    errors.fileName = `Tên tài liệu không được vượt quá ${MAX_FILE_NAME_LENGTH} ký tự.`;
+    errors.fileName = `Tên tài liệu quá dài (tối đa ${MAX_FILE_NAME_LENGTH} ký tự).`;
   } else {
     const lower = trimmedName.toLowerCase();
     const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
     if (!hasAllowedExt) {
-      errors.fileName = `Định dạng không hợp lệ. Chỉ chấp nhận: ${ALLOWED_EXTENSIONS.join(", ")}.`;
+      errors.fileName = `Định dạng tệp chưa được hỗ trợ. Vui lòng chọn tệp: ${ALLOWED_EXTENSIONS.join(", ")}.`;
     }
   }
 
   if (!VALID_JOB_TYPES.includes(jobType)) {
-    errors.jobType = "Vui lòng chọn loại phân tích hợp lệ.";
+    errors.jobType = "Vui lòng chọn loại phân tích phù hợp với tài liệu của bạn.";
   }
 
   if (!trimmedContent) {
-    errors.rawContent = "Nội dung tài liệu không được để trống.";
+    errors.rawContent = "Vui lòng tải tệp hoặc dán nội dung tài liệu trước khi bắt đầu.";
   } else if (trimmedContent.length < MIN_CONTENT_LENGTH) {
-    errors.rawContent = `Nội dung tài liệu cần tối thiểu ${MIN_CONTENT_LENGTH} ký tự (hiện có ${trimmedContent.length}).`;
+    errors.rawContent = `Nội dung tài liệu hơi ngắn — vui lòng nhập ít nhất ${MIN_CONTENT_LENGTH} ký tự (hiện có ${trimmedContent.length}).`;
   } else if (trimmedContent.length > MAX_CONTENT_LENGTH) {
-    errors.rawContent = `Nội dung tài liệu không được vượt quá ${MAX_CONTENT_LENGTH.toLocaleString()} ký tự.`;
+    errors.rawContent = `Nội dung vượt quá giới hạn ${MAX_CONTENT_LENGTH.toLocaleString()} ký tự. Vui lòng rút gọn bớt.`;
   }
 
   return errors;
 }
 
 export function formatApiError(err) {
-  if (!err) return "Đã xảy ra lỗi không xác định.";
+  if (!err) return "Hệ thống đang bận, vui lòng thử lại sau ít phút.";
   switch (err.status) {
     case 400:
-      return err.message || "Dữ liệu đầu vào không hợp lệ. Vui lòng kiểm tra lại.";
+      return "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại nội dung và thử lại.";
     case 401:
-      return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+      return "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.";
     case 403:
-      return "Bạn không có quyền thực hiện thao tác này (403 Forbidden).";
+      return "Bạn không có quyền truy cập hoặc thực hiện thao tác này.";
     case 404:
-      return err.message || "Không tìm thấy tài nguyên yêu cầu (404 Not Found).";
+      return "Không tìm thấy tài liệu yêu cầu. Có thể tài liệu đã bị xóa.";
     case 409:
-      return err.message || "Trạng thái job không hợp lệ để thực hiện thao tác này (409 Conflict).";
+      return "Tài liệu hiện không ở trạng thái phù hợp để thực hiện thao tác này.";
     case 429:
-      return `Đã vượt giới hạn lượt nộp hôm nay (${err.message || "Quota Exceeded"}). Vui lòng thử lại vào ngày mai hoặc nâng cấp PRO.`;
+      return "Bạn đã dùng hết lượt phân tích cho phép trong hôm nay. Vui lòng quay lại vào ngày mai hoặc nâng cấp gói sử dụng.";
     case 504:
-      return "Hệ thống AI phản hồi quá thời gian chờ (504 Timeout). Vui lòng thử lại.";
+      return "Quá trình phân tích mất nhiều thời gian hơn dự kiến. Vui lòng thử lại sau ít phút.";
     default:
-      return err.message || "Không thể kết nối máy chủ. Vui lòng thử lại.";
+      return "Hệ thống đang bận hoặc kết nối gián đoạn, vui lòng thử lại sau.";
   }
 }

@@ -1,41 +1,36 @@
 import { useRef, useState } from "react";
+import { JOB_TYPE_OPTIONS } from "../constants/labels.js";
 import {
   ALLOWED_EXTENSIONS,
   MAX_CONTENT_LENGTH,
   validateCreateJob,
 } from "../utils/validation.js";
 
-const JOB_TYPES = [
-  { value: "CV_SCORING", label: "Chấm điểm CV (CV Scoring)" },
-  { value: "CONTRACT_AUDIT", label: "Kiểm tra Hợp đồng (Contract Audit)" },
-  { value: "INVOICE_OCR", label: "Trích xuất Hóa đơn (Invoice OCR)" },
-];
-
 const TEMPLATES = [
   {
     label: "CV mẫu",
     jobType: "CV_SCORING",
-    fileName: "cv_backend_engineer.pdf",
+    fileName: "cv_ky_su_phan_mem.pdf",
     rawContent:
       "Senior Java Backend Engineer with 5 years of experience in Spring Boot, Microservices, MySQL, RabbitMQ, Docker, and ReactJS. Led high-throughput API optimization reducing latency by 80%.",
   },
   {
     label: "Hợp đồng mẫu",
     jobType: "CONTRACT_AUDIT",
-    fileName: "service_agreement_2026.docx",
+    fileName: "hop_dong_dich_vu_2026.docx",
     rawContent:
       "Service Level Agreement between Party A and Party B. Payment terms: Net 30 days. Confidentiality clause applies for 3 years. Termination requires 30 days written notice. Liability capped at contract value.",
   },
   {
     label: "Hóa đơn mẫu",
     jobType: "INVOICE_OCR",
-    fileName: "invoice_cloud_2026_04.pdf",
+    fileName: "hoa_don_thang_04_2026.pdf",
     rawContent:
       "Invoice #INV-2026-0412. Vendor: CloudCore Services Ltd. Items: Dedicated Kubernetes Cluster $420.00, Managed MySQL $180.00. Subtotal: $600.00. VAT (10%): $60.00. Total Due: $660.00.",
   },
 ];
 
-function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
+function UploadForm({ onSubmit, submitting, quotaExceeded = false, fileNameInputRef }) {
   const [fileName, setFileName] = useState("");
   const [jobType, setJobType] = useState("CV_SCORING");
   const [rawContent, setRawContent] = useState("");
@@ -66,7 +61,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
     if (!isSupported) {
       setFieldErrors((prev) => ({
         ...prev,
-        fileName: `Định dạng không hợp lệ. Chỉ chấp nhận: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+        fileName: `Định dạng tệp chưa được hỗ trợ. Vui lòng chọn tệp: ${ALLOWED_EXTENSIONS.join(", ")}.`,
       }));
       e.target.value = "";
       return;
@@ -78,12 +73,12 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
         const text = typeof reader.result === "string" ? reader.result : "";
         setRawContent(text.slice(0, MAX_CONTENT_LENGTH));
         clearFieldError("rawContent");
-        setUploadNotice(`Đã đọc nội dung từ ${file.name}`);
+        setUploadNotice(`Đã nạp nội dung từ tệp "${file.name}".`);
       };
       reader.readAsText(file);
     } else {
       setUploadNotice(
-        `Đã chọn ${file.name}. Vui lòng dán nội dung văn bản vào ô bên dưới để AI phân tích.`
+        `Đã chọn tệp "${file.name}". Vui lòng dán nội dung văn bản vào ô bên dưới để bắt đầu phân tích.`
       );
     }
     e.target.value = "";
@@ -126,18 +121,18 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
   return (
     <aside className="panel upload-panel">
       <div className="panel-heading">
-        <h2>Nộp tài liệu mới</h2>
-        <p className="panel-subtitle">Tải tệp văn bản hoặc dán nội dung để AI phân tích tức thì.</p>
+        <h2>Gửi tài liệu phân tích</h2>
+        <p className="panel-subtitle">Tải tệp từ máy hoặc dán nội dung để nhận báo cáo đánh giá.</p>
       </div>
 
       {quotaExceeded && (
         <div className="alert-warn">
-          Bạn đã dùng hết hạn mức nộp tài liệu hôm nay. Hạn mức sẽ tự động làm mới vào ngày mai.
+          Bạn đã dùng hết lượt phân tích cho phép trong hôm nay. Lượt sử dụng sẽ tự động làm mới vào ngày mai.
         </div>
       )}
 
       <div className="template-chips">
-        <span className="template-label">Điền nhanh:</span>
+        <span className="template-label">Thử nhanh:</span>
         {TEMPLATES.map((tpl) => (
           <button
             key={tpl.jobType}
@@ -165,7 +160,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
             />
             <span className="dropzone-title">Chọn tệp từ máy tính</span>
             <span className="dropzone-hint">
-              Hỗ trợ .txt, .md, .json (tự đọc nội dung) hoặc .pdf, .docx
+              Tự động đọc tệp văn bản (.txt, .md) hoặc chọn tên tệp .pdf, .docx
             </span>
           </div>
         </div>
@@ -173,6 +168,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
         <div className="form-group">
           <label htmlFor="fileName">Tên tài liệu</label>
           <input
+            ref={fileNameInputRef}
             id="fileName"
             type="text"
             className={fieldErrors.fileName ? "input-error" : ""}
@@ -181,13 +177,13 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
               setFileName(e.target.value);
               clearFieldError("fileName");
             }}
-            placeholder="vd: cv_nguyen_van_a.pdf"
+            placeholder="Ví dụ: cv_nguyen_van_a.pdf"
           />
           {fieldErrors.fileName && <div className="field-error">{fieldErrors.fileName}</div>}
         </div>
 
         <div className="form-group">
-          <label htmlFor="jobType">Loại phân tích AI</label>
+          <label htmlFor="jobType">Mục đích phân tích</label>
           <select
             id="jobType"
             className={fieldErrors.jobType ? "input-error" : ""}
@@ -197,7 +193,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
               clearFieldError("jobType");
             }}
           >
-            {JOB_TYPES.map((t) => (
+            {JOB_TYPE_OPTIONS.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
               </option>
@@ -210,7 +206,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
           <div className="label-row">
             <label htmlFor="rawContent">Nội dung tài liệu</label>
             <span className={`char-count ${rawContent.length > MAX_CONTENT_LENGTH ? "char-over" : ""}`}>
-              {rawContent.length.toLocaleString()} / {MAX_CONTENT_LENGTH.toLocaleString()}
+              {rawContent.length.toLocaleString()} / {MAX_CONTENT_LENGTH.toLocaleString()} ký tự
             </span>
           </div>
           <textarea
@@ -221,7 +217,7 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
               setRawContent(e.target.value);
               clearFieldError("rawContent");
             }}
-            placeholder="Dán nội dung CV, hợp đồng hoặc hóa đơn cần phân tích (tối thiểu 20 ký tự)..."
+            placeholder="Dán nội dung CV, hợp đồng hoặc hóa đơn tại đây (tối thiểu 20 ký tự)..."
           />
           {fieldErrors.rawContent && <div className="field-error">{fieldErrors.rawContent}</div>}
         </div>
@@ -232,10 +228,10 @@ function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
           disabled={submitting || quotaExceeded}
         >
           {submitting
-            ? "Đang gửi vào hàng đợi..."
+            ? "Đang gửi tài liệu..."
             : quotaExceeded
-              ? "Đã hết hạn mức hôm nay"
-              : "Phân tích tài liệu"}
+              ? "Đã hết lượt sử dụng hôm nay"
+              : "Bắt đầu phân tích"}
         </button>
       </form>
     </aside>

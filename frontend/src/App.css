@@ -1329,3 +1329,66 @@
 .toast-close:hover {
   opacity: 1;
 }
+
+/* Friendly Score Rating & Progressive Disclosure */
+.score-rating-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.report-score-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.score-rating-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #eff6ff;
+  color: var(--color-4);
+  border: 1px solid #bfdbfe;
+}
+
+.tech-disclosure {
+  margin-top: 18px;
+  border-top: 1px solid var(--color-2);
+  padding-top: 14px;
+}
+
+.tech-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-2);
+  background: var(--color-1);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tech-toggle-btn:hover {
+  color: var(--color-5);
+  border-color: #cbd5e1;
+}
+
+.tech-disclosure-body {
+  margin-top: 12px;
+}
+
+.forbidden-icon {
+  font-size: 40px;
+  margin-bottom: 10px;
+}
