@@ -16,5 +16,13 @@ public record CreateJobRequest(
         String rawContent,
 
         @NotNull(message = "Job type is required")
-        JobType jobType) {
+        JobType jobType,
+
+        @Size(max = 20_000, message = "Reference context must not exceed 20000 characters")
+        String referenceContext
+)
+{
+        public CreateJobRequest(String fileName, String rawContent, JobType jobType) {
+                this(fileName, rawContent, jobType, null);
+        }
 }

@@ -36,6 +36,9 @@ public class AiJobs {
     @Column(name = "raw_content", nullable = false, columnDefinition = "MEDIUMTEXT")
     private String rawContent;
 
+    @Column(name = "reference_context", columnDefinition = "TEXT")
+    private String referenceContext;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "job_type", nullable = false, length = 30)
     private JobType jobType;
@@ -118,6 +121,10 @@ public class AiJobs {
     public void setRawContent(String rawContent) {
         this.rawContent = rawContent;
     }
+
+    public String getReferenceContext(){return referenceContext;}
+
+    public void setReferenceContext(String referenceContext){this.referenceContext = referenceContext;}
 
     public JobType getJobType() {
         return jobType;

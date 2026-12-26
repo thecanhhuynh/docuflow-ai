@@ -3,11 +3,13 @@ package com.docuflow.engine;
 import com.docuflow.domain.enums.JobStatus;
 import com.docuflow.domain.enums.JobType;
 import com.docuflow.domain.exception.InvalidDocumentException;
+import com.docuflow.engine.model.AiAnalysisOutput;
 import com.docuflow.engine.model.AnalysisResult;
 import com.docuflow.engine.model.DocumentInput;
 import com.docuflow.engine.strategy.AiScoringStrategy;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
@@ -35,14 +37,30 @@ public abstract class AbstractAiProcessor {
         String extractedText = extractText(input);
         notifyProgress(progressListener, JobStatus.EXTRACTING, 30);
 
-        int score = analyze(extractedText, strategy);
-        notifyProgress(progressListener, JobStatus.ANALYZING, 70);
+        Optional<AiAnalysisOutput> richResult = strategy.analyze(input, extractedText);
+        if (richResult.isPresent()){
+            notifyProgress(progressListener, JobStatus.ANALYZING, 70);
+            long processingTimeMs = (System.nanoTime() - startTime) / 1_000_000;
+            AnalysisResult result = AnalysisResult.builder()
+                    .setJobId(input.jobId())
+                    .setScore(richResult.get().score())
+                    .setSummary(richResult.get().summary())
+                    .setExtractedJson(richResult.get().extractedJson())
+                    .setProcessingTimeMs(processingTimeMs).build();
 
-        long processingTimeMs = (System.nanoTime() - startTime) / 1_000_000;
+            notifyProgress(progressListener, JobStatus.COMPLETED, 100);
+            return result;
+        }
+        else {
+            int score = analyze(extractedText, strategy);
+            notifyProgress(progressListener, JobStatus.ANALYZING, 70);
 
-        AnalysisResult result = buildReport(input, extractedText, score, processingTimeMs);
-        notifyProgress(progressListener, JobStatus.COMPLETED, 100);
-        return result;
+            long processingTimeMs = (System.nanoTime() - startTime) / 1_000_000;
+
+            AnalysisResult result = buildReport(input, extractedText, score, processingTimeMs);
+            notifyProgress(progressListener, JobStatus.COMPLETED, 100);
+            return result;
+        }
     }
 
     protected final void validate(DocumentInput input){

@@ -109,6 +109,7 @@ public class JobService {
         job.setStatus(JobStatus.QUEUED);
         job.setProgress(0);
         job.setCreatedAt(Instant.now());
+        job.setReferenceContext(request.referenceContext());
 
         this.aiJobsRepository.save(job);
         this.jobTracker.updateProgress(job.getId(), 0);
@@ -124,7 +125,7 @@ public class JobService {
         AbstractAiProcessor processor = processorFactory.getProcessor(request.jobType());
 
         DocumentInput input = new DocumentInput(job.getId(), job.getFileName(),
-                job.getRawContent(), job.getJobType(), user.getTier());
+                job.getRawContent(), job.getJobType(), user.getTier(), job.getReferenceContext());
 
         AnalysisResult result = processor.process(input, aiScoringStrategy,
                 (status, progress) -> {

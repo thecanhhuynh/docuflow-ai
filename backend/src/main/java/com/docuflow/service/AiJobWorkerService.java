@@ -53,7 +53,8 @@ public class AiJobWorkerService {
                     job.getFileName(),
                     job.getRawContent(),
                     job.getJobType(),
-                    message.userTier()
+                    message.userTier(),
+                    job.getReferenceContext()
             );
 
             AnalysisResult result = processor.process(input, scoringStrategy,
