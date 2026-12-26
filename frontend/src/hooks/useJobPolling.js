@@ -12,7 +12,7 @@ const useJobPolling = ({enabled = false, intervalMs = 1000} = {}) =>{
         try{
             const [jobsPage, statsData] = await Promise
                 .all([
-                    fetchJobs({page: 0,size: 50}),
+                    fetchJobs({page: 0}),
                     fetchJobStats()
                 ]);
             setJobs(jobsPage.content || []);
@@ -31,7 +31,7 @@ const useJobPolling = ({enabled = false, intervalMs = 1000} = {}) =>{
         const poll = async () =>{
             try {
                 const [jobsPage, statsData] = await Promise.all([
-                    fetchJobs({ page: 0, size: 50 }),
+                    fetchJobs({ page: 0 }),
                     fetchJobStats(),
                 ]);
                 if (!cancelled) {

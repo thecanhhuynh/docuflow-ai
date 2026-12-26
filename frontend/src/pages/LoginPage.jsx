@@ -1,4 +1,4 @@
-function LoginPage({ onLoginGoogle, onLoginGithub }) {
+function LoginPage({ onLoginGoogle, onLoginGithub, sessionNotice }) {
   return (
     <div className="login-page">
       <div className="login-card">
@@ -8,6 +8,8 @@ function LoginPage({ onLoginGoogle, onLoginGithub }) {
         <p className="login-subtitle">
           Nền tảng phân tích &amp; chấm điểm CV, Hợp đồng và Hóa đơn theo thời gian thực.
         </p>
+
+        {sessionNotice && <div className="alert-warn">{sessionNotice}</div>}
 
         <ul className="login-features">
           <li>Trích xuất cấu trúc &amp; chấm điểm tự động thang 100</li>

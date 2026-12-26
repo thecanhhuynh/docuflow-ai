@@ -68,3 +68,6 @@ app:
     frontend-redirect-url: ${FRONTEND_URL:http://localhost:5173/dashboard}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,http://localhost}
+  pagination:
+    jobs-page-size: ${JOBS_PAGE_SIZE:12}
+    admin-jobs-page-size: ${ADMIN_JOBS_PAGE_SIZE:15}

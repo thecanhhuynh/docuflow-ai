@@ -1,4 +1,9 @@
 import { useRef, useState } from "react";
+import {
+  ALLOWED_EXTENSIONS,
+  MAX_CONTENT_LENGTH,
+  validateCreateJob,
+} from "../utils/validation.js";
 
 const JOB_TYPES = [
   { value: "CV_SCORING", label: "Chấm điểm CV (CV Scoring)" },
@@ -30,34 +35,56 @@ const TEMPLATES = [
   },
 ];
 
-const MAX_CONTENT_LEN = 50_000;
-
-function UploadForm({ onSubmit, submitting }) {
+function UploadForm({ onSubmit, submitting, quotaExceeded = false }) {
   const [fileName, setFileName] = useState("");
   const [jobType, setJobType] = useState("CV_SCORING");
   const [rawContent, setRawContent] = useState("");
-  const [localError, setLocalError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [submitError, setSubmitError] = useState(null);
   const [uploadNotice, setUploadNotice] = useState(null);
   const fileInputRef = useRef(null);
+
+  const clearFieldError = (field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setLocalError(null);
+    setSubmitError(null);
     setUploadNotice(null);
     setFileName(file.name);
+    clearFieldError("fileName");
 
-    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-    if ([".txt", ".md", ".json"].includes(ext)) {
+    const lower = file.name.toLowerCase();
+    const isSupported = ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
+    if (!isSupported) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        fileName: `Định dạng không hợp lệ. Chỉ chấp nhận: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+      }));
+      e.target.value = "";
+      return;
+    }
+
+    if ([".txt", ".md", ".json"].some((ext) => lower.endsWith(ext))) {
       const reader = new FileReader();
       reader.onload = () => {
         const text = typeof reader.result === "string" ? reader.result : "";
-        setRawContent(text.slice(0, MAX_CONTENT_LEN));
+        setRawContent(text.slice(0, MAX_CONTENT_LENGTH));
+        clearFieldError("rawContent");
         setUploadNotice(`Đã đọc nội dung từ ${file.name}`);
       };
       reader.readAsText(file);
     } else {
-      setUploadNotice(`Đã chọn ${file.name}. Vui lòng dán nội dung văn bản vào ô bên dưới để AI phân tích.`);
+      setUploadNotice(
+        `Đã chọn ${file.name}. Vui lòng dán nội dung văn bản vào ô bên dưới để AI phân tích.`
+      );
     }
     e.target.value = "";
   };
@@ -66,41 +93,33 @@ function UploadForm({ onSubmit, submitting }) {
     setFileName(tpl.fileName);
     setJobType(tpl.jobType);
     setRawContent(tpl.rawContent);
-    setLocalError(null);
+    setFieldErrors({});
+    setSubmitError(null);
     setUploadNotice(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLocalError(null);
+    setSubmitError(null);
     setUploadNotice(null);
 
-    const trimmedName = fileName.trim();
-    const trimmedContent = rawContent.trim();
-
-    if (!trimmedName) {
-      setLocalError("Vui lòng nhập hoặc chọn tên tài liệu.");
-      return;
-    }
-    if (trimmedContent.length < 20) {
-      setLocalError("Nội dung tài liệu phải có tối thiểu 20 ký tự.");
-      return;
-    }
-    if (trimmedContent.length > MAX_CONTENT_LEN) {
-      setLocalError("Nội dung tài liệu không được vượt quá 50,000 ký tự.");
+    const errors = validateCreateJob({ fileName, rawContent, jobType });
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
       return;
     }
 
+    setFieldErrors({});
     try {
       await onSubmit({
-        fileName: trimmedName,
-        rawContent: trimmedContent,
+        fileName: fileName.trim(),
+        rawContent: rawContent.trim(),
         jobType,
       });
       setFileName("");
       setRawContent("");
     } catch (err) {
-      setLocalError(err.message);
+      setSubmitError(err.message);
     }
   };
 
@@ -110,6 +129,12 @@ function UploadForm({ onSubmit, submitting }) {
         <h2>Nộp tài liệu mới</h2>
         <p className="panel-subtitle">Tải tệp văn bản hoặc dán nội dung để AI phân tích tức thì.</p>
       </div>
+
+      {quotaExceeded && (
+        <div className="alert-warn">
+          Bạn đã dùng hết hạn mức nộp tài liệu hôm nay. Hạn mức sẽ tự động làm mới vào ngày mai.
+        </div>
+      )}
 
       <div className="template-chips">
         <span className="template-label">Điền nhanh:</span>
@@ -125,10 +150,10 @@ function UploadForm({ onSubmit, submitting }) {
         ))}
       </div>
 
-      {localError && <div className="alert-error">{localError}</div>}
+      {submitError && <div className="alert-error">{submitError}</div>}
       {uploadNotice && <div className="alert-info">{uploadNotice}</div>}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
           <div className="dropzone" onClick={() => fileInputRef.current?.click()}>
             <input
@@ -139,7 +164,9 @@ function UploadForm({ onSubmit, submitting }) {
               hidden
             />
             <span className="dropzone-title">Chọn tệp từ máy tính</span>
-            <span className="dropzone-hint">Hỗ trợ .txt, .md, .json (tự đọc nội dung) hoặc .pdf, .docx</span>
+            <span className="dropzone-hint">
+              Hỗ trợ .txt, .md, .json (tự đọc nội dung) hoặc .pdf, .docx
+            </span>
           </div>
         </div>
 
@@ -148,18 +175,27 @@ function UploadForm({ onSubmit, submitting }) {
           <input
             id="fileName"
             type="text"
+            className={fieldErrors.fileName ? "input-error" : ""}
             value={fileName}
-            onChange={(e) => setFileName(e.target.value)}
+            onChange={(e) => {
+              setFileName(e.target.value);
+              clearFieldError("fileName");
+            }}
             placeholder="vd: cv_nguyen_van_a.pdf"
           />
+          {fieldErrors.fileName && <div className="field-error">{fieldErrors.fileName}</div>}
         </div>
 
         <div className="form-group">
           <label htmlFor="jobType">Loại phân tích AI</label>
           <select
             id="jobType"
+            className={fieldErrors.jobType ? "input-error" : ""}
             value={jobType}
-            onChange={(e) => setJobType(e.target.value)}
+            onChange={(e) => {
+              setJobType(e.target.value);
+              clearFieldError("jobType");
+            }}
           >
             {JOB_TYPES.map((t) => (
               <option key={t.value} value={t.value}>
@@ -167,25 +203,39 @@ function UploadForm({ onSubmit, submitting }) {
               </option>
             ))}
           </select>
+          {fieldErrors.jobType && <div className="field-error">{fieldErrors.jobType}</div>}
         </div>
 
         <div className="form-group">
           <div className="label-row">
             <label htmlFor="rawContent">Nội dung tài liệu</label>
-            <span className={`char-count ${rawContent.length > MAX_CONTENT_LEN ? "char-over" : ""}`}>
-              {rawContent.length.toLocaleString()} / {MAX_CONTENT_LEN.toLocaleString()}
+            <span className={`char-count ${rawContent.length > MAX_CONTENT_LENGTH ? "char-over" : ""}`}>
+              {rawContent.length.toLocaleString()} / {MAX_CONTENT_LENGTH.toLocaleString()}
             </span>
           </div>
           <textarea
             id="rawContent"
+            className={fieldErrors.rawContent ? "input-error" : ""}
             value={rawContent}
-            onChange={(e) => setRawContent(e.target.value)}
-            placeholder="Dán nội dung CV, hợp đồng hoặc hóa đơn cần phân tích..."
+            onChange={(e) => {
+              setRawContent(e.target.value);
+              clearFieldError("rawContent");
+            }}
+            placeholder="Dán nội dung CV, hợp đồng hoặc hóa đơn cần phân tích (tối thiểu 20 ký tự)..."
           />
+          {fieldErrors.rawContent && <div className="field-error">{fieldErrors.rawContent}</div>}
         </div>
 
-        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-          {submitting ? "Đang gửi vào hàng đợi..." : "Phân tích tài liệu"}
+        <button
+          type="submit"
+          className="btn btn-primary btn-block"
+          disabled={submitting || quotaExceeded}
+        >
+          {submitting
+            ? "Đang gửi vào hàng đợi..."
+            : quotaExceeded
+              ? "Đã hết hạn mức hôm nay"
+              : "Phân tích tài liệu"}
         </button>
       </form>
     </aside>

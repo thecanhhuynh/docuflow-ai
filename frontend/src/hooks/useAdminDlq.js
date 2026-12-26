@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchAdminDlq, requeueDlqJob } from "../api/jobApi.js";
+import { fetchAdminDlq, requeueDlqJob } from "../api/adminApi.js";
+import { formatApiError } from "../utils/validation.js";
 
 const useAdminDlq = ({ enabled = false } = {}) => {
   const [failedJobs, setFailedJobs] = useState([]);
@@ -14,7 +15,7 @@ const useAdminDlq = ({ enabled = false } = {}) => {
       const data = await fetchAdminDlq();
       setFailedJobs(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Không thể tải danh sách DLQ");
+      setError(formatApiError(err));
     } finally {
       setLoading(false);
     }
@@ -33,7 +34,7 @@ const useAdminDlq = ({ enabled = false } = {}) => {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err.message || "Không thể tải danh sách DLQ");
+          setError(formatApiError(err));
         }
       } finally {
         if (!cancelled) {
@@ -52,10 +53,13 @@ const useAdminDlq = ({ enabled = false } = {}) => {
     setRequeuingId(jobId);
     setError(null);
     try {
-      await requeueDlqJob(jobId);
+      const updated = await requeueDlqJob(jobId);
       setFailedJobs((prev) => prev.filter((job) => job.id !== jobId));
+      return updated;
     } catch (err) {
-      setError(err.message || "Re-queue thất bại");
+      const msg = formatApiError(err);
+      setError(msg);
+      throw new Error(msg, { cause: err });
     } finally {
       setRequeuingId(null);
     }

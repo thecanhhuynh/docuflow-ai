@@ -1,13 +1,23 @@
-import { useState } from "react";
 import "./App.css";
 import useAuth from "./hooks/useAuth.js";
+import useRouter from "./hooks/useRouter.js";
 import LoginPage from "./pages/LoginPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
+import AdminJobsPage from "./pages/AdminJobsPage.jsx";
 import AdminDlqPage from "./pages/AdminDlqPage.jsx";
+import ForbiddenPage from "./pages/ForbiddenPage.jsx";
 
 function App() {
-  const { user, loading, loginWithGoogle, loginWithGithub, logout, refreshUser } = useAuth();
-  const [activeView, setActiveView] = useState("dashboard");
+  const {
+    user,
+    loading,
+    sessionNotice,
+    loginWithGoogle,
+    loginWithGithub,
+    logout,
+    refreshUser,
+  } = useAuth();
+  const { path, navigate } = useRouter();
 
   if (loading) {
     return (
@@ -23,20 +33,47 @@ function App() {
       <LoginPage
         onLoginGoogle={loginWithGoogle}
         onLoginGithub={loginWithGithub}
+        sessionNotice={sessionNotice}
       />
     );
   }
 
-  const handleLogout = () => {
-    setActiveView("dashboard");
-    void logout();
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
   };
 
-  if (activeView === "admin-dlq" && user.role === "ADMIN") {
+  const isAdmin = user.role === "ADMIN";
+  const isAdminRoute = path.startsWith("/admin");
+
+  if (isAdminRoute && !isAdmin) {
+    return (
+      <ForbiddenPage
+        user={user}
+        currentPath={path}
+        onNavigate={navigate}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (path === "/admin/jobs") {
+    return (
+      <AdminJobsPage
+        user={user}
+        currentPath={path}
+        onNavigate={navigate}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (path === "/admin/dlq") {
     return (
       <AdminDlqPage
         user={user}
-        onBack={() => setActiveView("dashboard")}
+        currentPath={path}
+        onNavigate={navigate}
         onLogout={handleLogout}
       />
     );
@@ -45,9 +82,10 @@ function App() {
   return (
     <DashboardPage
       user={user}
+      currentPath={path === "/login" ? "/dashboard" : path}
+      onNavigate={navigate}
       onLogout={handleLogout}
       onRefreshUser={refreshUser}
-      onOpenAdminDlq={user.role === "ADMIN" ? () => setActiveView("admin-dlq") : undefined}
     />
   );
 }

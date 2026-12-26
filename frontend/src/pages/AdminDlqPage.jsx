@@ -1,42 +1,65 @@
+import { useState } from "react";
 import useAdminDlq from "../hooks/useAdminDlq.js";
+import AppHeader from "../components/AppHeader.jsx";
+import JobDetailModal from "../components/JobDetailModal.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import Toast from "../components/Toast.jsx";
 
-function AdminDlqPage({ user, onBack, onLogout }) {
+function AdminDlqPage({ user, currentPath, onNavigate, onLogout }) {
   const { failedJobs, loading, requeuingId, error, refreshDlq, requeueJob } = useAdminDlq({
     enabled: user?.role === "ADMIN",
   });
 
+  const [detailTarget, setDetailTarget] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = "success") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleConfirmRequeue = async () => {
+    if (!confirmTarget) return;
+    try {
+      await requeueJob(confirmTarget.id);
+      showToast(
+        `Đã đẩy lại job "${confirmTarget.fileName}" vào RabbitMQ để xử lý lại.`,
+        "success"
+      );
+    } catch (err) {
+      showToast(err.message || "Không thể re-queue job.", "error");
+    } finally {
+      setConfirmTarget(null);
+    }
+  };
+
   return (
     <div className="dashboard">
-      <header className="topbar">
-        <div className="brand">
-          <span className="login-badge" style={{ marginBottom: 0 }}>DocuFlow AI</span>
-          <h1>Admin Dead Letter Queue (DLQ)</h1>
-        </div>
+      <AppHeader
+        user={user}
+        currentPath={currentPath}
+        onNavigate={onNavigate}
+        onLogout={onLogout}
+        subtitle="Quản trị Dead Letter Queue (DLQ)"
+      />
 
-        <div className="user-bar">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
-            ← Quay lại Dashboard
-          </button>
-          <div className="user-info">
-            <div className="user-email">{user.fullName || user.email}</div>
-            <div className="user-meta">
-              {user.email} · {user.role} · {user.tier}
-            </div>
-          </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout}>
-            Logout
+      {error && (
+        <div className="alert-error alert-with-action">
+          <span>{error}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={refreshDlq}>
+            Thử lại
           </button>
         </div>
-      </header>
-
-      {error && <div className="alert-error">DLQ Error: {error}</div>}
+      )}
 
       <section className="panel">
         <div className="board-header">
           <div>
-            <h2>Failed Jobs trong DLQ ({failedJobs.length})</h2>
+            <h2>Hàng đợi lỗi – Dead Letter Queue ({failedJobs.length})</h2>
             <p className="dlq-subtitle">
-              Các job thất bại sau 3 lần thử. Bấm <strong>Re-queue</strong> để reset <code>retryCount = 0</code> và đẩy lại vào RabbitMQ.
+              Các job thất bại sau 3 lần thử. Bấm <strong>Re-queue</strong> để reset{" "}
+              <code>retryCount = 0</code> và đẩy ngược lại vào RabbitMQ.
             </p>
           </div>
           <button
@@ -55,7 +78,8 @@ function AdminDlqPage({ user, onBack, onLogout }) {
             <p>Đang tải danh sách job lỗi...</p>
           </div>
         ) : failedJobs.length === 0 ? (
-          <div className="dlq-empty">
+          <div className="empty-state">
+            <div className="empty-title">Hàng đợi lỗi trống</div>
             <p>Không có job nào trong Dead Letter Queue. Hệ thống đang hoạt động ổn định!</p>
           </div>
         ) : (
@@ -77,23 +101,32 @@ function AdminDlqPage({ user, onBack, onLogout }) {
                   return (
                     <tr key={job.id}>
                       <td className="dlq-mono">{job.id.slice(0, 8)}…</td>
-                      <td>{job.fileName}</td>
+                      <td className="admin-filename">{job.fileName}</td>
                       <td>
                         <span className="dlq-tag">{job.jobType}</span>
                       </td>
                       <td className="dlq-error-cell">{job.errorMessage || "Unknown error"}</td>
                       <td className="dlq-mono">
-                        {job.createdAt ? new Date(job.createdAt).toLocaleString() : "—"}
+                        {job.createdAt ? new Date(job.createdAt).toLocaleString("vi-VN") : "—"}
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={isRequeuing}
-                          onClick={() => requeueJob(job.id)}
-                        >
-                          {isRequeuing ? "Đang đẩy..." : "Re-queue"}
-                        </button>
+                        <div className="table-actions">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setDetailTarget(job)}
+                          >
+                            Chi tiết
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={isRequeuing}
+                            onClick={() => setConfirmTarget(job)}
+                          >
+                            {isRequeuing ? "Đang đẩy..." : "Re-queue"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -103,6 +136,25 @@ function AdminDlqPage({ user, onBack, onLogout }) {
           </div>
         )}
       </section>
+
+      <JobDetailModal
+        jobId={detailTarget?.id}
+        initialJob={detailTarget}
+        onClose={() => setDetailTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        title="Xác nhận chạy lại job (Re-queue)"
+        message={`Đẩy lại job "${confirmTarget?.fileName}" vào hàng đợi RabbitMQ và đặt lại bộ đếm thử lại về 0?`}
+        confirmLabel="Chạy lại ngay"
+        variant="primary"
+        loading={Boolean(requeuingId)}
+        onConfirm={handleConfirmRequeue}
+        onCancel={() => setConfirmTarget(null)}
+      />
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 }

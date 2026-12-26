@@ -148,17 +148,34 @@ class JobControllerTest {
     }
 
     @Test
-    void getJobs_ShouldReturnPagedJobs() throws Exception {
-        when(jobService.getJobByUserId(eq(1L), eq(JobStatus.COMPLETED), eq(PageRequest.of(0, 10))))
-                .thenReturn(new PageImpl<>(List.of(sampleResponse())));
+    void getJobs_ShouldUseFixedBackendPageSizeAndReturnMetadata() throws Exception {
+        PageRequest fixedPageable = PageRequest.of(0, 12);
+        when(jobService.getJobByUserId(eq(1L), eq(JobStatus.COMPLETED), eq(fixedPageable)))
+                .thenReturn(new PageImpl<>(List.of(sampleResponse()), fixedPageable, 1));
 
         mockMvc.perform(get("/api/jobs")
                         .cookie(userCookie)
                         .param("status", "COMPLETED")
                         .param("page", "0")
-                        .param("size", "10"))
+                        .param("size", "999"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].id").value("job-1"));
+                .andExpect(jsonPath("$.content[0].id").value("job-1"))
+                .andExpect(jsonPath("$.size").value(12))
+                .andExpect(jsonPath("$.number").value(0))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void getJobs_NegativePage_ShouldReturn400() throws Exception {
+        mockMvc.perform(get("/api/jobs")
+                        .cookie(userCookie)
+                        .param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("INVALID_ARGUMENT"));
+
+        verifyNoInteractions(jobService);
     }
 
     @Test

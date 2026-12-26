@@ -1,8 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import useJobSocket from "../hooks/useJobSocket.js";
+import AppHeader from "../components/AppHeader.jsx";
 import MetricsPanel from "../components/MetricsPanel.jsx";
 import UploadForm from "../components/UploadForm.jsx";
 import JobCard from "../components/JobCard.jsx";
+import JobDetailModal from "../components/JobDetailModal.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import Toast from "../components/Toast.jsx";
+import { formatApiError } from "../utils/validation.js";
 
 const STATUS_TABS = [
   { value: "ALL", label: "Tất cả" },
@@ -18,32 +23,35 @@ const TYPE_OPTIONS = [
   { value: "INVOICE_OCR", label: "Invoice OCR" },
 ];
 
-function formatPrettyJson(raw) {
-  if (!raw) return "{}";
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
-}
+function DashboardPage({ user, currentPath, onNavigate, onLogout, onRefreshUser }) {
+  const [page, setPage] = useState(0);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedJob, setSelectedJob] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [toast, setToast] = useState(null);
 
-function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
   const {
     jobs,
+    pageSize,
+    totalElements,
+    totalPages,
     stats,
+    loading,
     error,
     submitting,
     wsConnected,
     submitJob,
     removeJob,
     refresh,
-  } = useJobSocket({ enabled: true });
+  } = useJobSocket({ enabled: true, page, statusFilter });
 
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [typeFilter, setTypeFilter] = useState("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedJob, setSelectedJob] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const showToast = useCallback((message, type = "success") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
 
   const activeCount = useMemo(
     () => jobs.filter((j) => j.status !== "COMPLETED" && j.status !== "FAILED").length,
@@ -55,8 +63,6 @@ function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
     return jobs.filter((j) => {
       if (statusFilter === "IN_PROGRESS") {
         if (j.status === "COMPLETED" || j.status === "FAILED") return false;
-      } else if (statusFilter !== "ALL" && j.status !== statusFilter) {
-        return false;
       }
       if (typeFilter !== "ALL" && j.jobType !== typeFilter) return false;
       if (q && !j.fileName?.toLowerCase().includes(q)) return false;
@@ -64,93 +70,96 @@ function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
     });
   }, [jobs, statusFilter, typeFilter, searchQuery]);
 
+  const handleStatusChange = (nextStatus) => {
+    setStatusFilter(nextStatus);
+    setPage(0);
+  };
+
   const handleSubmit = async (payload) => {
-    await submitJob(payload);
+    const created = await submitJob(payload);
     await onRefreshUser();
+    setPage(0);
+    showToast(
+      `Đã tiếp nhận "${created?.fileName || payload.fileName}" vào hàng đợi xử lý AI.`,
+      "success"
+    );
   };
 
   const handleViewReport = useCallback((job) => {
-    setCopied(false);
     setSelectedJob(job);
   }, []);
 
-  const handleDelete = useCallback(
-    (jobId) => {
-      void removeJob(jobId);
-    },
-    [removeJob]
-  );
+  const handleRequestDelete = useCallback((job) => {
+    setDeleteTarget(job);
+  }, []);
 
-  const handleCopyJson = async () => {
-    if (!selectedJob?.report?.extractedJson) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await navigator.clipboard.writeText(formatPrettyJson(selectedJob.report.extractedJson));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
+      await removeJob(deleteTarget.id);
+      showToast(`Đã xóa tài liệu "${deleteTarget.fileName}".`, "success");
+    } catch (err) {
+      showToast(formatApiError(err), "error");
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   };
 
-  const initials = (user.fullName || user.email || "U").slice(0, 2).toUpperCase();
+  const quotaExceeded =
+    typeof user.dailyQuotaUsed === "number" &&
+    typeof user.dailyQuotaLimit === "number" &&
+    user.dailyQuotaUsed >= user.dailyQuotaLimit;
 
   return (
     <div className="dashboard">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-logo" aria-hidden="true">DF</div>
-          <div>
-            <h1>DocuFlow AI</h1>
-            <div className="live-indicator">
-              <span className={`live-dot ${wsConnected ? "online" : "offline"}`} />
-              <span>{wsConnected ? "Kết nối thời gian thực" : "Đang kết nối lại..."}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="user-bar">
-          {user.role === "ADMIN" && onOpenAdminDlq && (
-            <button type="button" className="btn btn-danger btn-sm" onClick={onOpenAdminDlq}>
-              Quản trị DLQ
-            </button>
-          )}
-          <div className="user-chip">
-            <div className="user-avatar" aria-hidden="true">{initials}</div>
-            <div className="user-info">
-              <div className="user-email">{user.fullName || user.email}</div>
-              <div className="user-meta">
-                {user.email} · <span className={`tier-inline tier-${user.tier}`}>{user.tier}</span>
-              </div>
-            </div>
-          </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout}>
-            Đăng xuất
-          </button>
-        </div>
-      </header>
+      <AppHeader
+        user={user}
+        currentPath={currentPath}
+        onNavigate={onNavigate}
+        onLogout={onLogout}
+        wsConnected={wsConnected}
+      />
 
       <MetricsPanel
         user={user}
-        jobsCount={jobs.length}
+        jobsCount={totalElements}
         activeCount={activeCount}
         stats={stats}
       />
 
-      {error && <div className="alert-error">Không thể đồng bộ dữ liệu: {error}</div>}
+      {error && (
+        <div className="alert-error alert-with-action">
+          <span>{error}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={refresh}>
+            Thử lại
+          </button>
+        </div>
+      )}
 
       <div className="dashboard-main">
-        <UploadForm onSubmit={handleSubmit} submitting={submitting} />
+        <UploadForm
+          onSubmit={handleSubmit}
+          submitting={submitting}
+          quotaExceeded={quotaExceeded}
+        />
 
         <section className="panel">
           <div className="board-header">
             <div>
-              <h2>Tài liệu của bạn ({filteredJobs.length})</h2>
+              <h2>Tài liệu của bạn ({totalElements})</h2>
               <p className="panel-subtitle">
-                Tiến độ xử lý và báo cáo AI được cập nhật tự động không cần tải lại trang.
+                Tiến độ xử lý và báo cáo AI được cập nhật tự động theo thời gian thực.
               </p>
             </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={refresh}>
-              Làm mới
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={refresh}
+              disabled={loading}
+            >
+              {loading ? "Đang tải..." : "Làm mới"}
             </button>
           </div>
 
@@ -179,7 +188,7 @@ function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
                   key={tab.value}
                   type="button"
                   className={`filter-tab ${statusFilter === tab.value ? "active" : ""}`}
-                  onClick={() => setStatusFilter(tab.value)}
+                  onClick={() => handleStatusChange(tab.value)}
                 >
                   {tab.label}
                 </button>
@@ -187,7 +196,12 @@ function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
             </div>
           </div>
 
-          {filteredJobs.length === 0 ? (
+          {loading && jobs.length === 0 ? (
+            <div className="dlq-empty">
+              <div className="spinner" />
+              <p>Đang tải danh sách tài liệu...</p>
+            </div>
+          ) : filteredJobs.length === 0 ? (
             <div className="empty-state">
               <div className="empty-title">
                 {jobs.length === 0 ? "Chưa có tài liệu nào" : "Không tìm thấy tài liệu phù hợp"}
@@ -205,69 +219,56 @@ function DashboardPage({ user, onLogout, onRefreshUser, onOpenAdminDlq }) {
                   key={job.id}
                   job={job}
                   onViewReport={handleViewReport}
-                  onDelete={handleDelete}
+                  onDelete={handleRequestDelete}
                 />
               ))}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={page <= 0 || loading}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+              >
+                ← Trang trước
+              </button>
+              <span className="pagination-info">
+                Trang {page + 1} / {totalPages}
+                {pageSize > 0 ? ` · ${pageSize} mục/trang` : ""}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={page + 1 >= totalPages || loading}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Trang sau →
+              </button>
             </div>
           )}
         </section>
       </div>
 
-      {selectedJob && (
-        <div className="modal-backdrop" onClick={() => setSelectedJob(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h3>{selectedJob.fileName}</h3>
-                <div className="modal-meta">
-                  <span className="badge badge-type">{selectedJob.jobType}</span>
-                  {selectedJob.processingTimeMs != null && (
-                    <span>Thời gian xử lý: {(selectedJob.processingTimeMs / 1000).toFixed(2)}s</span>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setSelectedJob(null)}
-              >
-                Đóng
-              </button>
-            </div>
+      <JobDetailModal
+        jobId={selectedJob?.id}
+        initialJob={selectedJob}
+        onClose={() => setSelectedJob(null)}
+      />
 
-            <div className="report-score-banner">
-              <div>
-                <div className="report-score-label">Điểm đánh giá AI</div>
-                <div className="report-score-number">
-                  {selectedJob.report?.score ?? 0}
-                  <span> / 100</span>
-                </div>
-              </div>
-              <div className="report-score-bar">
-                <div
-                  className="progress-fill fill-success"
-                  style={{ width: `${selectedJob.report?.score ?? 0}%` }}
-                />
-              </div>
-            </div>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Xác nhận xóa tài liệu"
+        message={`Bạn có chắc muốn xóa tài liệu "${deleteTarget?.fileName}" cùng báo cáo AI đi kèm?`}
+        confirmLabel="Xóa tài liệu"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
-            <div className="report-section">
-              <h4>Tóm tắt phân tích</h4>
-              <p className="report-summary">{selectedJob.report?.summary}</p>
-            </div>
-
-            <div className="report-section">
-              <div className="label-row">
-                <h4>Dữ liệu trích xuất (JSON)</h4>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyJson}>
-                  {copied ? "Đã sao chép!" : "Sao chép JSON"}
-                </button>
-              </div>
-              <pre className="json-box">{formatPrettyJson(selectedJob.report?.extractedJson)}</pre>
-            </div>
-          </div>
-        </div>
-      )}
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 }

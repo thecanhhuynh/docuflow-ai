@@ -90,19 +90,17 @@ function JobCard({ job, onViewReport, onDelete }) {
         </div>
 
         <div className="job-card-actions">
-          {job.report && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => onViewReport(job)}
-            >
-              Xem báo cáo
-            </button>
-          )}
+          <button
+            type="button"
+            className={`btn ${job.report ? "btn-primary" : "btn-secondary"} btn-sm`}
+            onClick={() => onViewReport(job)}
+          >
+            {job.report ? "Xem báo cáo" : "Chi tiết"}
+          </button>
           <button
             type="button"
             className="btn btn-ghost-danger btn-sm"
-            onClick={() => onDelete(job.id)}
+            onClick={() => onDelete(job)}
           >
             Xóa
           </button>

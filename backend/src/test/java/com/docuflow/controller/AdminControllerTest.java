@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -70,6 +72,40 @@ class AdminControllerTest {
         user.setRole(Role.USER);
         user.setTier(UserTier.FREE);
         userCookie = new Cookie("DOCUFLOW_TOKEN", jwtService.generateToken(user));
+    }
+
+    @Test
+    void getAllJobs_AsAdmin_ShouldUseFixedBackendPageSize() throws Exception {
+        JobResponse job = new JobResponse(
+                "job-1", "cv.pdf", JobType.CV_SCORING, JobStatus.COMPLETED,
+                100, 1500L, null, Instant.now(), Instant.now(), null
+        );
+        PageRequest fixedPageable = PageRequest.of(0, 15);
+        when(jobService.getAllJobs(fixedPageable))
+                .thenReturn(new PageImpl<>(List.of(job), fixedPageable, 1));
+
+        mockMvc.perform(get("/api/admin/jobs")
+                        .cookie(adminCookie)
+                        .param("page", "0")
+                        .param("size", "500"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value("job-1"))
+                .andExpect(jsonPath("$.size").value(15))
+                .andExpect(jsonPath("$.number").value(0))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void getAllJobs_NegativePage_ShouldReturn400() throws Exception {
+        mockMvc.perform(get("/api/admin/jobs")
+                        .cookie(adminCookie)
+                        .param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("INVALID_ARGUMENT"));
+
+        verifyNoInteractions(jobService);
     }
 
     @Test

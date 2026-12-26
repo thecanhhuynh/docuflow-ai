@@ -21,18 +21,26 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/jobs")
 public class JobController {
     private final boolean asyncEnabled;
+    private final int jobsPageSize;
     private final JobService jobService;
-    public JobController(@Value("${app.mode.async-enabled:false}") boolean asyncEnabled, JobService jobService){
+
+    public JobController(
+            @Value("${app.mode.async-enabled:false}") boolean asyncEnabled,
+            @Value("${app.pagination.jobs-page-size:12}") int jobsPageSize,
+            JobService jobService) {
         this.asyncEnabled = asyncEnabled;
+        this.jobsPageSize = jobsPageSize;
         this.jobService = jobService;
     }
 
     @GetMapping
     public ResponseEntity<Page<JobResponse>> getJobs(@AuthenticationPrincipal UserPrincipal principal,
-                                                     @RequestParam(required = false)JobStatus status,
-                                                     @RequestParam(defaultValue = "0") int page,
-                                                     @RequestParam(defaultValue = "20") int size){
-        Pageable pageable = PageRequest.of(page, size);
+                                                     @RequestParam(required = false) JobStatus status,
+                                                     @RequestParam(defaultValue = "0") int page){
+        if (page < 0) {
+            throw new IllegalArgumentException("Page index must not be negative");
+        }
+        Pageable pageable = PageRequest.of(page, jobsPageSize);
         return ResponseEntity.ok(jobService.getJobByUserId(principal.userId(), status, pageable));
     }
 
