@@ -1,6 +1,6 @@
 package com.docuflow.domain.exception;
 
-public class AiInferenceTimeoutException extends DocuFlowException {
+public class AiInferenceTimeoutException extends AiTransientException {
     public AiInferenceTimeoutException(String message) {
         super("AI_INFERENCE_TIMEOUT", message);
     }

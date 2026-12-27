@@ -38,7 +38,7 @@ public class FastRuleStrategy implements AiScoringStrategy {
         int rawScore = switch(jobType) {
             case CV_SCORING -> scoreCv(lowerText);
             case CONTRACT_AUDIT -> scoreContract(lowerText);
-            case INVOICE_OCR -> scoreInvoice(lowerText);
+            case GENERAL_REVIEW -> scoreInvoice(lowerText);
         };
         return Math.clamp(rawScore, 0, 100);
     }

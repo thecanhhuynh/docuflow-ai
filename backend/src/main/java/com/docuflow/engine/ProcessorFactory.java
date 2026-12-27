@@ -12,7 +12,7 @@ public class ProcessorFactory {
 
     public ProcessorFactory(){
         this(List.of(new CvScoringProcessor(),
-                new ContractAuditProcessor(), new InvoiceOcrProcessor()));
+                new ContractAuditProcessor(), new GeneralReviewProcessor()));
     }
     public ProcessorFactory(List<AbstractAiProcessor> processorList){
         if (processorList == null || processorList.isEmpty()) {

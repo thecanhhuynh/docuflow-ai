@@ -21,14 +21,14 @@ class AiProcessorTest {
     private FastRuleStrategy strategy;
     private CvScoringProcessor cvProcessor;
     private ContractAuditProcessor contractProcessor;
-    private InvoiceOcrProcessor invoiceProcessor;
+    private GeneralReviewProcessor generalReviewProcessor;
 
     @BeforeEach
     void setUp() {
         strategy = new FastRuleStrategy();
         cvProcessor = new CvScoringProcessor();
         contractProcessor = new ContractAuditProcessor();
-        invoiceProcessor = new InvoiceOcrProcessor();
+        generalReviewProcessor = new GeneralReviewProcessor();
     }
 
     @Test
@@ -157,21 +157,21 @@ class AiProcessorTest {
     }
 
     @Test
-    @DisplayName("InvoiceOcrProcessor detects fields and computes completeness percent")
-    void invoiceProcessor_validInput_returnsExpectedReport() {
+    @DisplayName("GeneralReviewProcessor detects fields and computes completeness percent")
+    void generalReviewProcessor_validInput_returnsExpectedReport() {
         DocumentInput input = new DocumentInput(
                 "job-inv-1", "inv_001.txt",
                 "Invoice #1024 on date 2026-12-01 for item Laptop with total $1500.",
-                JobType.INVOICE_OCR, UserTier.FREE
+                JobType.GENERAL_REVIEW, UserTier.FREE
         );
 
-        AnalysisResult result = invoiceProcessor.process(input, strategy);
+        AnalysisResult result = generalReviewProcessor.process(input, strategy);
 
         assertEquals("job-inv-1", result.getJobId());
         assertEquals(80, result.getScore()); // 4 * 20
         assertTrue(result.getSummary().contains("4/5"));
         assertTrue(result.getSummary().contains("80% complete"));
-        assertTrue(result.getExtractedJson().contains("\"jobType\":\"INVOICE_OCR\""));
+        assertTrue(result.getExtractedJson().contains("\"jobType\":\"GENERAL_REVIEW\""));
         assertTrue(result.getExtractedJson().contains("\"missingFields\":[\"vat\"]"));
         assertTrue(result.getExtractedJson().contains("\"completenessPercent\":80"));
     }

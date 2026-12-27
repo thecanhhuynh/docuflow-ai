@@ -2,6 +2,7 @@ package com.docuflow.pojo;
 
 import com.docuflow.domain.enums.AuthProvider;
 import com.docuflow.domain.enums.Role;
+import com.docuflow.domain.enums.UserStatus;
 import com.docuflow.domain.enums.UserTier;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -28,6 +29,9 @@ public class Users {
     @Column(name = "email", nullable = false, unique = true, length = 255)
     private String email;
 
+    @Column(name = "password_hash", length = 255)
+    private String passwordHash;
+
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
@@ -40,14 +44,27 @@ public class Users {
     private Role role = Role.USER;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private UserStatus status = UserStatus.ACTIVE;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "tier", nullable = false, length = 20)
     private UserTier tier = UserTier.FREE;
+
+    @Column(name = "tier_expires_at")
+    private Instant tierExpiresAt;
 
     @Column(name = "daily_quota_used", nullable = false)
     private Integer dailyQuotaUsed = 0;
 
     @Column(name = "quota_reset_date", nullable = false)
     private LocalDate quotaResetDate;
+
+    @Column(name = "failed_login_attempts", nullable = false)
+    private Integer failedLoginAttempts = 0;
+
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -73,11 +90,17 @@ public class Users {
         if (this.role == null) {
             this.role = Role.USER;
         }
+        if (this.status == null) {
+            this.status = UserStatus.ACTIVE;
+        }
         if (this.tier == null) {
             this.tier = UserTier.FREE;
         }
         if (this.dailyQuotaUsed == null) {
             this.dailyQuotaUsed = 0;
+        }
+        if (this.failedLoginAttempts == null) {
+            this.failedLoginAttempts = 0;
         }
     }
 
@@ -164,5 +187,45 @@ public class Users {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
+    public UserStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(UserStatus status) {
+        this.status = status;
+    }
+
+    public Instant getTierExpiresAt() {
+        return tierExpiresAt;
+    }
+
+    public void setTierExpiresAt(Instant tierExpiresAt) {
+        this.tierExpiresAt = tierExpiresAt;
+    }
+
+    public Integer getFailedLoginAttempts() {
+        return failedLoginAttempts;
+    }
+
+    public void setFailedLoginAttempts(Integer failedLoginAttempts) {
+        this.failedLoginAttempts = failedLoginAttempts;
+    }
+
+    public Instant getLockedUntil() {
+        return lockedUntil;
+    }
+
+    public void setLockedUntil(Instant lockedUntil) {
+        this.lockedUntil = lockedUntil;
     }
 }

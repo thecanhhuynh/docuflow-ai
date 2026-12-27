@@ -1,9 +1,12 @@
 package com.docuflow.pojo;
 
+import com.docuflow.domain.enums.ErrorType;
 import com.docuflow.domain.enums.JobStatus;
 import com.docuflow.domain.enums.JobType;
+import com.docuflow.pojo.converter.EncryptedStringConverter;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -33,9 +36,11 @@ public class AiJobs {
     @Column(name = "file_name", nullable = false, length = 255)
     private String fileName;
 
+    @Convert(converter = EncryptedStringConverter.class)
     @Column(name = "raw_content", nullable = false, columnDefinition = "MEDIUMTEXT")
     private String rawContent;
 
+    @Convert(converter = EncryptedStringConverter.class)
     @Column(name = "reference_context", columnDefinition = "TEXT")
     private String referenceContext;
 
@@ -53,11 +58,24 @@ public class AiJobs {
     @Column(name = "retry_count", nullable = false)
     private Integer retryCount = 0;
 
+    @Column(name = "manual_retry_count", nullable = false)
+    private Integer manualRetryCount = 0;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "error_type", length = 20)
+    private ErrorType errorType;
+
     @Column(name = "processing_time_ms")
     private Long processingTimeMs;
 
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
+
+    @Column(name = "share_token", unique = true, length = 64)
+    private String shareToken;
+
+    @Column(name = "shared_at")
+    private Instant sharedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -87,6 +105,9 @@ public class AiJobs {
         }
         if (this.retryCount == null) {
             this.retryCount = 0;
+        }
+        if (this.manualRetryCount == null) {
+            this.manualRetryCount = 0;
         }
     }
 
@@ -196,5 +217,37 @@ public class AiJobs {
 
     public void setReport(JobReports report) {
         this.report = report;
+    }
+
+    public Integer getManualRetryCount() {
+        return manualRetryCount;
+    }
+
+    public void setManualRetryCount(Integer manualRetryCount) {
+        this.manualRetryCount = manualRetryCount;
+    }
+
+    public ErrorType getErrorType() {
+        return errorType;
+    }
+
+    public void setErrorType(ErrorType errorType) {
+        this.errorType = errorType;
+    }
+
+    public String getShareToken() {
+        return shareToken;
+    }
+
+    public void setShareToken(String shareToken) {
+        this.shareToken = shareToken;
+    }
+
+    public Instant getSharedAt() {
+        return sharedAt;
+    }
+
+    public void setSharedAt(Instant sharedAt) {
+        this.sharedAt = sharedAt;
     }
 }

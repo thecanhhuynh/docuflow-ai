@@ -72,18 +72,18 @@ class FastRuleStrategyTest {
     }
 
     @Test
-    @DisplayName("Chấm điểm 60 cho hóa đơn khớp 3/5 trường bắt buộc")
-    void shouldScoreInvoiceOcrAt60(){
+    @DisplayName("Chấm điểm 60 cho tài liệu khớp 3/5 trường bắt buộc")
+    void shouldScoreGeneralReviewAt60(){
         String text = "invoice date total";
-        int score = strategy.score(text, JobType.INVOICE_OCR);
+        int score = strategy.score(text, JobType.GENERAL_REVIEW);
         assertEquals(60, score);
     }
 
     @Test
-    @DisplayName("Chấm điểm 100 cho hóa đơn khớp đủ 5/5 trường bắt buộc")
-    void shouldScoreInvoiceOcrAt100(){
+    @DisplayName("Chấm điểm 100 cho tài liệu khớp đủ 5/5 trường bắt buộc")
+    void shouldScoreGeneralReviewAt100(){
         String text = "invoice date total vat item";
-        int score = strategy.score(text, JobType.INVOICE_OCR);
+        int score = strategy.score(text, JobType.GENERAL_REVIEW);
         assertEquals(100, score);
     }
 

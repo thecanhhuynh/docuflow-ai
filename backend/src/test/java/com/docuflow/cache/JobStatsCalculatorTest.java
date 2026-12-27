@@ -39,7 +39,7 @@ class JobStatsCalculatorTest {
                 new JobMetric(JobType.CV_SCORING, 80, 1200),
                 new JobMetric(JobType.CV_SCORING, 100, 1500),
                 new JobMetric(JobType.CONTRACT_AUDIT, 70, 2400),
-                new JobMetric(JobType.INVOICE_OCR, 90, 1800),
+                new JobMetric(JobType.GENERAL_REVIEW, 90, 1800),
                 null,
                 new JobMetric(null, 50, 1000)
         );
@@ -47,13 +47,13 @@ class JobStatsCalculatorTest {
         Map<JobType, Long> counts = calculator.countByJobType(metrics);
         assertEquals(2L, counts.get(JobType.CV_SCORING));
         assertEquals(1L, counts.get(JobType.CONTRACT_AUDIT));
-        assertEquals(1L, counts.get(JobType.INVOICE_OCR));
+        assertEquals(1L, counts.get(JobType.GENERAL_REVIEW));
         assertEquals(3, counts.size());
 
         Map<JobType, Double> averages = calculator.averageScoreByJobType(metrics);
         assertEquals(90.0, averages.get(JobType.CV_SCORING), 0.001);
         assertEquals(70.0, averages.get(JobType.CONTRACT_AUDIT), 0.001);
-        assertEquals(90.0, averages.get(JobType.INVOICE_OCR), 0.001);
+        assertEquals(90.0, averages.get(JobType.GENERAL_REVIEW), 0.001);
 
         assertEquals(85.0, calculator.overallAverageScore(metrics), 0.001);
 

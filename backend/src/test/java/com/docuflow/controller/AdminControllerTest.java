@@ -111,7 +111,7 @@ class AdminControllerTest {
     @Test
     void getFailedJobs_AsAdmin_ShouldReturn200WithFailedList() throws Exception {
         JobResponse failed = new JobResponse(
-                "job-fail-1", "invoice.pdf", JobType.INVOICE_OCR, JobStatus.FAILED,
+                "job-fail-1", "invoice.pdf", JobType.GENERAL_REVIEW, JobStatus.FAILED,
                 70, null, "AI timeout", Instant.now(), Instant.now(), null
         );
         when(jobService.getFailedJobs()).thenReturn(List.of(failed));
@@ -135,7 +135,7 @@ class AdminControllerTest {
     @Test
     void requeueJob_AsAdmin_ShouldReturn202Accepted() throws Exception {
         JobResponse requeued = new JobResponse(
-                "job-fail-1", "invoice.pdf", JobType.INVOICE_OCR, JobStatus.QUEUED,
+                "job-fail-1", "invoice.pdf", JobType.GENERAL_REVIEW, JobStatus.QUEUED,
                 0, null, null, Instant.now(), null, null
         );
         when(jobService.requeueFailedJob("job-fail-1")).thenReturn(requeued);

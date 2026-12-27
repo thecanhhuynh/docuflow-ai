@@ -349,7 +349,7 @@ class JobServiceTest {
         AiJobs job = new AiJobs();
         job.setId("job-admin-1");
         job.setFileName("invoice.txt");
-        job.setJobType(JobType.INVOICE_OCR);
+        job.setJobType(JobType.GENERAL_REVIEW);
         job.setStatus(JobStatus.COMPLETED);
         job.setProgress(100);
         when(aiJobsRepository.findAllWithReport(pageable)).thenReturn(new PageImpl<>(List.of(job)));
@@ -434,7 +434,7 @@ class JobServiceTest {
         AiJobs failedJob = new AiJobs();
         failedJob.setId("job-fail-1");
         failedJob.setFileName("bad.pdf");
-        failedJob.setJobType(JobType.INVOICE_OCR);
+        failedJob.setJobType(JobType.GENERAL_REVIEW);
         failedJob.setStatus(JobStatus.FAILED);
         failedJob.setProgress(70);
         failedJob.setErrorMessage("AI timeout");

@@ -44,7 +44,7 @@ public class HeavyLlmMockStrategyTest {
         assertEquals(57, strategy.score(longText, JobType.CV_SCORING));
 
         String fullInvoice = "invoice date total vat item " + "a".repeat(300);
-        assertEquals(100, strategy.score(fullInvoice, JobType.INVOICE_OCR));
+        assertEquals(100, strategy.score(fullInvoice, JobType.GENERAL_REVIEW));
     }
 
     @Test

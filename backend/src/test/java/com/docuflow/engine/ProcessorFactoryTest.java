@@ -25,7 +25,7 @@ class ProcessorFactoryTest {
     void getProcessor_validJobTypes_returnsCorrectInstances() {
         assertInstanceOf(CvScoringProcessor.class, factory.getProcessor(JobType.CV_SCORING));
         assertInstanceOf(ContractAuditProcessor.class, factory.getProcessor(JobType.CONTRACT_AUDIT));
-        assertInstanceOf(InvoiceOcrProcessor.class, factory.getProcessor(JobType.INVOICE_OCR));
+        assertInstanceOf(GeneralReviewProcessor.class, factory.getProcessor(JobType.GENERAL_REVIEW));
     }
 
     @Test
@@ -33,7 +33,7 @@ class ProcessorFactoryTest {
     void supports_returnsExpectedResults() {
         assertTrue(factory.supports(JobType.CV_SCORING));
         assertTrue(factory.supports(JobType.CONTRACT_AUDIT));
-        assertTrue(factory.supports(JobType.INVOICE_OCR));
+        assertTrue(factory.supports(JobType.GENERAL_REVIEW));
         assertFalse(factory.supports(null));
     }
 
@@ -53,8 +53,8 @@ class ProcessorFactoryTest {
         ProcessorFactory cvOnlyFactory = new ProcessorFactory(List.of(new CvScoringProcessor()));
 
         assertTrue(cvOnlyFactory.supports(JobType.CV_SCORING));
-        assertFalse(cvOnlyFactory.supports(JobType.INVOICE_OCR));
-        assertThrows(InvalidDocumentException.class, () -> cvOnlyFactory.getProcessor(JobType.INVOICE_OCR));
+        assertFalse(cvOnlyFactory.supports(JobType.GENERAL_REVIEW));
+        assertThrows(InvalidDocumentException.class, () -> cvOnlyFactory.getProcessor(JobType.GENERAL_REVIEW));
     }
 
     @Test

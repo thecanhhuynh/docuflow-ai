@@ -5,5 +5,6 @@ public enum JobStatus {
     EXTRACTING,
     ANALYZING,
     COMPLETED,
-    FAILED
+    FAILED,
+    CANCELLED
 }

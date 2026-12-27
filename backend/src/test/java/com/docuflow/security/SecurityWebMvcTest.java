@@ -126,7 +126,7 @@ class SecurityWebMvcTest {
                 "job-admin-1", "cv.pdf", JobType.CV_SCORING, JobStatus.COMPLETED,
                 100, 120L, null, Instant.now(), Instant.now(), null
         );
-        when(jobService.getAllJobs(PageRequest.of(0, 20))).thenReturn(new PageImpl<>(List.of(job)));
+        when(jobService.getAllJobs(PageRequest.of(0, 15))).thenReturn(new PageImpl<>(List.of(job)));
 
         mockMvc.perform(get("/api/admin/jobs")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))

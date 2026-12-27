@@ -44,7 +44,7 @@ class JobQueueProducerTest {
     @Test
     void publish_FreeUser_ShouldRouteToFreeQueue() {
         JobQueueMessage message = new JobQueueMessage(
-                "job-free-1", 20L, "free@docuflow.ai", JobType.INVOICE_OCR, UserTier.FREE
+                "job-free-1", 20L, "free@docuflow.ai", JobType.GENERAL_REVIEW, UserTier.FREE
         );
 
         producer.publish(message);
