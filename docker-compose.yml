@@ -56,6 +56,10 @@ services:
       RABBITMQ_USER: docuflow
       RABBITMQ_PASS: docuflowpassword
       ASYNC_ENABLED: ${ASYNC_ENABLED:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      DOC_ENCRYPTION_KEY: ${DOC_ENCRYPTION_KEY:-docuflow-ai-dev-encryption-key-change-in-prod!}
       TOMCAT_MAX_THREADS: ${TOMCAT_MAX_THREADS:-200}
       FREE_DAILY_LIMIT: ${FREE_DAILY_LIMIT:-5}
       PRO_DAILY_LIMIT: ${PRO_DAILY_LIMIT:-100}

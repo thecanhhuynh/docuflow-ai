@@ -9,6 +9,8 @@ import com.docuflow.domain.enums.UserTier;
 import com.docuflow.domain.exception.ResourceNotFoundException;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.pojo.Users;
+import com.docuflow.repository.TokenBlacklistRepository;
+import com.docuflow.repository.UserRepository;
 import com.docuflow.security.JwtAuthenticationFilter;
 import com.docuflow.security.JwtService;
 import com.docuflow.security.OAuth2SuccessHandler;
@@ -27,6 +29,9 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.anyString;
 
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -47,6 +52,12 @@ class AdminControllerTest {
 
     @MockitoBean
     private JobService jobService;
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private TokenBlacklistRepository tokenBlacklistRepository;
 
     @MockitoBean
     private OAuth2SuccessHandler oAuth2SuccessHandler;
@@ -71,6 +82,9 @@ class AdminControllerTest {
         user.setEmail("user@docuflow.ai");
         user.setRole(Role.USER);
         user.setTier(UserTier.FREE);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(user));
+        when(tokenBlacklistRepository.findById(anyString())).thenReturn(Optional.empty());
         userCookie = new Cookie("DOCUFLOW_TOKEN", jwtService.generateToken(user));
     }
 

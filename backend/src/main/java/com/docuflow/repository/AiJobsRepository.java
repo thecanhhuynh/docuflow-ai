@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,4 +35,6 @@ public interface AiJobsRepository extends JpaRepository<AiJobs, String> {
 
     @Query("SELECT j from AiJobs j JOIN FETCH j.user WHERE j.id = :id")
     Optional<AiJobs> findByIdWithUser(@Param("id") String s);
+
+    long countByUserIdAndStatusIn(Long userId, Collection<JobStatus> statuses);
 }

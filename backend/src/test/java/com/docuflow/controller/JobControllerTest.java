@@ -13,6 +13,8 @@ import com.docuflow.dto.JobReportResponse;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.dto.JobStatsResponse;
 import com.docuflow.pojo.Users;
+import com.docuflow.repository.TokenBlacklistRepository;
+import com.docuflow.repository.UserRepository;
 import com.docuflow.security.JwtAuthenticationFilter;
 import com.docuflow.security.JwtService;
 import com.docuflow.security.OAuth2SuccessHandler;
@@ -36,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -61,6 +64,12 @@ class JobControllerTest {
     private JobService jobService;
 
     @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private TokenBlacklistRepository tokenBlacklistRepository;
+
+    @MockitoBean
     private OAuth2SuccessHandler oAuth2SuccessHandler;
 
     @MockitoBean
@@ -75,6 +84,8 @@ class JobControllerTest {
         user.setEmail("user@docuflow.ai");
         user.setRole(Role.USER);
         user.setTier(UserTier.FREE);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(tokenBlacklistRepository.findById(anyString())).thenReturn(Optional.empty());
         String token = jwtService.generateToken(user);
         userCookie = new Cookie("DOCUFLOW_TOKEN", token);
     }

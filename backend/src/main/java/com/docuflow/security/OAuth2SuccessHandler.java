@@ -2,6 +2,7 @@ package com.docuflow.security;
 
 import com.docuflow.domain.enums.AuthProvider;
 import com.docuflow.domain.enums.Role;
+import com.docuflow.domain.enums.UserStatus;
 import com.docuflow.domain.enums.UserTier;
 import com.docuflow.pojo.Users;
 import com.docuflow.repository.UserRepository;
@@ -19,9 +20,12 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 @Component
 public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
+
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final UserRepository userRepository;
     private final JwtService jwtService;
@@ -58,6 +62,7 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
             String login = oauthUser.getAttribute("login");
             email = (login != null ? login : "unknown") + "@users.noreply.github.com";
         }
+        email = email.trim().toLowerCase();
 
         String fullName = oauthUser.getAttribute("name");
         if (fullName == null || fullName.isBlank()) {
@@ -78,11 +83,19 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
                     newUser.setFullName(finalFullName);
                     newUser.setProvider(provider);
                     newUser.setRole(Role.USER);
+                    newUser.setStatus(UserStatus.ACTIVE);
                     newUser.setTier(UserTier.FREE);
                     newUser.setDailyQuotaUsed(0);
-                    newUser.setQuotaResetDate(LocalDate.now());
+                    newUser.setQuotaResetDate(LocalDate.now(VN_ZONE));
                     return newUser;
                 });
+
+        if (user.getStatus() == UserStatus.LOCKED) {
+            String separator = frontendRedirectUrl.contains("?") ? "&" : "?";
+            response.sendRedirect(frontendRedirectUrl + separator + "error=account_locked");
+            return;
+        }
+
         user = userRepository.save(user);
 
         String jwt = jwtService.generateToken(user);

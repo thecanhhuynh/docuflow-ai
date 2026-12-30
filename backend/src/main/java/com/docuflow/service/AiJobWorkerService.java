@@ -14,12 +14,16 @@ import com.docuflow.pojo.AiJobs;
 import com.docuflow.pojo.JobReports;
 import com.docuflow.repository.AiJobsRepository;
 import com.docuflow.repository.JobReportsRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 
 @Service
 public class AiJobWorkerService {
+    private static final Logger log = LoggerFactory.getLogger(AiJobWorkerService.class);
     private static final int MAX_ATTEMPTS = 3;
 
     private final AiJobsRepository aiJobsRepository;
@@ -63,30 +67,36 @@ public class AiJobWorkerService {
                         progressPublisher.publishProgress(message.userId(), job.getId(), status, progress);
                     }));
 
+            Instant completedAt = Instant.now();
+            long totalDurationMs = job.getCreatedAt() != null
+                    ? Math.max(result.getProcessingTimeMs(), Duration.between(job.getCreatedAt(), completedAt).toMillis())
+                    : result.getProcessingTimeMs();
+
             job.setStatus(JobStatus.COMPLETED);
             job.setProgress(100);
-            job.setProcessingTimeMs(result.getProcessingTimeMs());
+            job.setProcessingTimeMs(totalDurationMs);
             job.setErrorMessage(null);
-            job.setCompletedAt(Instant.now());
+            job.setCompletedAt(completedAt);
 
             JobReports report = new JobReports();
             report.setJob(job);
             report.setScore(result.getScore());
             report.setSummary(result.getSummary());
             report.setExtractedJson(result.getExtractedJson());
-            report.setCreatedAt(Instant.now());
+            report.setCreatedAt(completedAt);
 
             job.setReport(report);
             jobReportsRepository.save(report);
             aiJobsRepository.save(job);
 
-            etaCalculator.record(result.getProcessingTimeMs());
+            etaCalculator.record(totalDurationMs);
             jobTracker.remove(job.getId());
             progressPublisher.publishCompleted(
                     message.userId(), job.getId(), result.getScore(), result.getSummary()
             );
         } catch (RuntimeException e) {
             int attempts = (job.getRetryCount() == null ? 0 : job.getRetryCount()) + 1;
+            log.warn("Job {} failed on attempt {}/{}: {}", job.getId(), attempts, MAX_ATTEMPTS, e.getMessage());
             job.setRetryCount(attempts);
             job.setErrorMessage(e.getMessage());
 

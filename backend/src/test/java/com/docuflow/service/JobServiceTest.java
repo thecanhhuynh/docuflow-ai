@@ -6,8 +6,10 @@ import com.docuflow.cache.JobStatsCalculator;
 import com.docuflow.domain.enums.JobStatus;
 import com.docuflow.domain.enums.JobType;
 import com.docuflow.domain.enums.UserTier;
+import com.docuflow.domain.exception.InvalidDocumentException;
 import com.docuflow.domain.exception.QuotaExceededException;
 import com.docuflow.domain.exception.ResourceNotFoundException;
+import com.docuflow.domain.exception.TooManyConcurrentJobsException;
 import com.docuflow.dto.CreateJobRequest;
 import com.docuflow.dto.JobQueueMessage;
 import com.docuflow.dto.JobResponse;
@@ -73,6 +75,8 @@ class JobServiceTest {
     private JobProgressPublisher progressPublisher;
     @Mock
     private JobQueueProducer jobQueueProducer;
+    @Mock
+    private DocumentTextExtractor documentTextExtractor;
 
     private JobService jobService;
 
@@ -90,7 +94,8 @@ class JobServiceTest {
                 5,
                 100,
                 progressPublisher,
-                jobQueueProducer
+                jobQueueProducer,
+                documentTextExtractor
         );
     }
 
@@ -185,13 +190,14 @@ class JobServiceTest {
 
     @Test
     void createJobSync_QuotaExceeded_ShouldThrowAndNotSaveJob() {
-        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now());
+        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now(JobService.VN_ZONE));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
 
         assertThrows(QuotaExceededException.class, () -> jobService.createJobSync(1L, sampleRequest()));
 
         verify(userRepository, never()).save(any());
-        verifyNoInteractions(aiJobsRepository, jobReportsRepository, processorFactory, etaCalculator);
+        verify(aiJobsRepository, never()).save(any());
+        verifyNoInteractions(jobReportsRepository, processorFactory, etaCalculator);
     }
 
     @Test
@@ -420,13 +426,71 @@ class JobServiceTest {
 
     @Test
     void createJobAsync_QuotaExceeded_ShouldThrowAndNotPublishMessage() {
-        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now());
+        Users user = createUser(1L, UserTier.FREE, 5, LocalDate.now(JobService.VN_ZONE));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
 
         assertThrows(QuotaExceededException.class, () -> jobService.createJobAsync(1L, sampleRequest()));
 
         verify(userRepository, never()).save(any());
-        verifyNoInteractions(aiJobsRepository, jobQueueProducer, processorFactory);
+        verify(aiJobsRepository, never()).save(any());
+        verifyNoInteractions(jobQueueProducer, processorFactory);
+    }
+
+    @Test
+    void createJobAsync_FreeConcurrentLimitReached_ShouldThrowTooManyConcurrentJobs() {
+        Users user = createUser(1L, UserTier.FREE, 1, LocalDate.now(JobService.VN_ZONE));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(aiJobsRepository.countByUserIdAndStatusIn(1L, JobService.ACTIVE_STATUSES)).thenReturn(2L);
+
+        assertThrows(TooManyConcurrentJobsException.class, () -> jobService.createJobAsync(1L, sampleRequest()));
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(jobQueueProducer);
+    }
+
+    @Test
+    void createJobAsync_ProAllowsUpTo10ConcurrentJobs_ShouldSucceed() {
+        Users pro = createUser(2L, UserTier.PRO, 10, LocalDate.now(JobService.VN_ZONE));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(pro));
+        when(aiJobsRepository.countByUserIdAndStatusIn(2L, JobService.ACTIVE_STATUSES)).thenReturn(9L);
+
+        JobResponse res = jobService.createJobAsync(2L, sampleRequest());
+
+        assertEquals(JobStatus.QUEUED, res.status());
+        verify(jobQueueProducer).publish(any());
+    }
+
+    @Test
+    void createJobAsync_FreeExceeds15000Chars_ShouldThrowInvalidDocument() {
+        Users free = createUser(1L, UserTier.FREE, 0, LocalDate.now(JobService.VN_ZONE));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(free));
+        CreateJobRequest huge = new CreateJobRequest("cv.pdf", "x".repeat(15_001), JobType.CV_SCORING);
+
+        assertThrows(InvalidDocumentException.class, () -> jobService.createJobAsync(1L, huge));
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(jobQueueProducer);
+    }
+
+    @Test
+    void createJobAsync_ExpiredProDowngradesToFreeAndEnforcesFreeQuota() {
+        Users expiredPro = createUser(3L, UserTier.PRO, 5, LocalDate.now(JobService.VN_ZONE));
+        expiredPro.setTierExpiresAt(Instant.now().minusSeconds(60));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(expiredPro));
+
+        assertThrows(QuotaExceededException.class, () -> jobService.createJobAsync(3L, sampleRequest()));
+        assertEquals(UserTier.FREE, expiredPro.getTier());
+        assertNull(expiredPro.getTierExpiresAt());
+    }
+
+    @Test
+    void refundQuotaIfSameDay_SameVnDay_ShouldDecrementQuota() {
+        Users user = createUser(1L, UserTier.FREE, 3, LocalDate.now(JobService.VN_ZONE));
+
+        jobService.refundQuotaIfSameDay(user, Instant.now());
+
+        assertEquals(2, user.getDailyQuotaUsed());
+        verify(userRepository).save(user);
     }
 
     @Test

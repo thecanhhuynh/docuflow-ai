@@ -1,34 +1,43 @@
 package com.docuflow.cache;
 
+import com.docuflow.pojo.TokenBlacklist;
+import com.docuflow.repository.TokenBlacklistRepository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class TokenBlacklistService {
-    private final ConcurrentHashMap<String, Instant> mapBlacklist = new ConcurrentHashMap<>();
 
-    public void blacklist(String jti, Instant expiresAt){
-        if (jti != null && expiresAt != null)
-            mapBlacklist.put(jti, expiresAt);
+    private final TokenBlacklistRepository tokenBlacklistRepository;
+
+    public TokenBlacklistService(TokenBlacklistRepository tokenBlacklistRepository) {
+        this.tokenBlacklistRepository = tokenBlacklistRepository;
     }
 
-    public boolean isBlacklisted(String jti){
-        if (jti == null)
-            return false;
-        Instant expiresAt = mapBlacklist.get(jti);
-        if (expiresAt == null)
-            return false;
-        if(expiresAt.isBefore(Instant.now())) {
-            mapBlacklist.remove(jti);
+    @Transactional
+    public void blacklist(String jti, Instant expiresAt) {
+        if (jti == null || jti.isBlank() || expiresAt == null) {
+            return;
+        }
+        tokenBlacklistRepository.save(new TokenBlacklist(jti, expiresAt));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isBlacklisted(String jti) {
+        if (jti == null || jti.isBlank()) {
             return false;
         }
-        return true;
+        return tokenBlacklistRepository.findById(jti)
+                .map(entry -> entry.getExpiresAt().isAfter(Instant.now()))
+                .orElse(false);
     }
 
-    public void purgeExpired(){
-        Instant now = Instant.now();
-        mapBlacklist.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
+    @Scheduled(fixedRate = 3_600_000)
+    @Transactional
+    public void purgeExpired() {
+        tokenBlacklistRepository.deleteByExpiresAtBefore(Instant.now());
     }
 }

@@ -1,6 +1,10 @@
 spring:
   application:
     name: backend
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3307/docuflow_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
     username: ${SPRING_DATASOURCE_USERNAME:docuflow}
@@ -56,6 +60,14 @@ server:
   forward-headers-strategy: framework
 
 app:
+  ai:
+    provider: ${AI_PROVIDER:mock}
+    mock-delay-ms: ${AI_MOCK_DELAY_MS:1500}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-4-hydrogen}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+      timeout-seconds: ${GEMINI_TIMEOUT_SECONDS:60}
   mode:
     async-enabled: ${ASYNC_ENABLED:true}
   quota:

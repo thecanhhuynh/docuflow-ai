@@ -5,9 +5,12 @@ import com.docuflow.cache.EtaCalculator;
 import com.docuflow.cache.InMemoryJobTracker;
 import com.docuflow.cache.JobStatsCalculator;
 import com.docuflow.domain.enums.JobStatus;
+import com.docuflow.domain.enums.JobType;
 import com.docuflow.domain.enums.UserTier;
+import com.docuflow.domain.exception.InvalidDocumentException;
 import com.docuflow.domain.exception.QuotaExceededException;
 import com.docuflow.domain.exception.ResourceNotFoundException;
+import com.docuflow.domain.exception.TooManyConcurrentJobsException;
 import com.docuflow.dto.*;
 import com.docuflow.engine.AbstractAiProcessor;
 import com.docuflow.engine.ProcessorFactory;
@@ -27,16 +30,27 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class JobService {
+    public static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    public static final List<JobStatus> ACTIVE_STATUSES = List.of(
+            JobStatus.QUEUED, JobStatus.EXTRACTING, JobStatus.ANALYZING
+    );
+    private static final int FREE_MAX_CONCURRENT = 2;
+    private static final int PRO_MAX_CONCURRENT = 10;
+    private static final int FREE_MAX_INPUT_CHARS = 15_000;
+    private static final int PRO_MAX_INPUT_CHARS = 50_000;
+    private static final int MAX_REFERENCE_CONTEXT_CHARS = 20_000;
+
     private final AiJobsRepository aiJobsRepository;
     private final JobReportsRepository jobReportsRepository;
     private final UserRepository userRepository;
@@ -49,6 +63,7 @@ public class JobService {
     private final int proDailyLimit;
     private final JobProgressPublisher progressPublisher;
     private final JobQueueProducer jobQueueProducer;
+    private final DocumentTextExtractor documentTextExtractor;
 
     public JobService(
             AiJobsRepository aiJobsRepository,
@@ -60,7 +75,10 @@ public class JobService {
             InMemoryJobTracker jobTracker,
             JobStatsCalculator statsCalculator,
             @Value("${app.quota.free-daily-limit:5}") int freeDailyLimit,
-            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit, JobProgressPublisher progressPublisher, JobQueueProducer jobQueueProducer) {
+            @Value("${app.quota.pro-daily-limit:100}") int proDailyLimit,
+            JobProgressPublisher progressPublisher,
+            JobQueueProducer jobQueueProducer,
+            DocumentTextExtractor documentTextExtractor) {
         this.aiJobsRepository = aiJobsRepository;
         this.jobReportsRepository = jobReportsRepository;
         this.userRepository = userRepository;
@@ -73,6 +91,7 @@ public class JobService {
         this.proDailyLimit = proDailyLimit;
         this.progressPublisher = progressPublisher;
         this.jobQueueProducer = jobQueueProducer;
+        this.documentTextExtractor = documentTextExtractor;
     }
 
     private void verifyOwnership(AiJobs job, Long requestId, boolean isAdmin){
@@ -83,13 +102,84 @@ public class JobService {
         }
     }
 
+    private void normalizeUserTierAndQuota(Users user) {
+        if (user.getTier() == UserTier.PRO
+                && user.getTierExpiresAt() != null
+                && user.getTierExpiresAt().isBefore(Instant.now())) {
+            user.setTier(UserTier.FREE);
+            user.setTierExpiresAt(null);
+        }
+        LocalDate todayVn = LocalDate.now(VN_ZONE);
+        if (user.getQuotaResetDate() == null || !user.getQuotaResetDate().equals(todayVn)) {
+            user.setDailyQuotaUsed(0);
+            user.setQuotaResetDate(todayVn);
+        }
+    }
+
+    public void refundQuotaIfSameDay(Users user, Instant jobCreatedAt) {
+        if (user == null || jobCreatedAt == null) {
+            return;
+        }
+        LocalDate todayVn = LocalDate.now(VN_ZONE);
+        LocalDate jobDateVn = jobCreatedAt.atZone(VN_ZONE).toLocalDate();
+        if (jobDateVn.equals(todayVn)
+                && todayVn.equals(user.getQuotaResetDate())
+                && user.getDailyQuotaUsed() != null
+                && user.getDailyQuotaUsed() > 0) {
+            user.setDailyQuotaUsed(user.getDailyQuotaUsed() - 1);
+            this.userRepository.save(user);
+        }
+    }
+
+    public CreateJobRequest prepareUploadRequest(
+            Long userId,
+            MultipartFile file,
+            JobType jobType,
+            String referenceContext) {
+        if (jobType == null) {
+            throw new InvalidDocumentException("Vui lòng chọn loại phân tích tài liệu");
+        }
+        if (referenceContext != null && referenceContext.length() > MAX_REFERENCE_CONTEXT_CHARS) {
+            throw new InvalidDocumentException(
+                    "Ngữ cảnh bổ sung không được vượt quá " + MAX_REFERENCE_CONTEXT_CHARS + " ký tự"
+            );
+        }
+        Users user = this.userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        normalizeUserTierAndQuota(user);
+
+        String extractedText = this.documentTextExtractor.extractText(file, user.getTier());
+        String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename().trim() : "document.txt";
+        return new CreateJobRequest(fileName, extractedText, jobType, referenceContext);
+    }
+
     private AiJobs createQueuedJob(Long userId, CreateJobRequest request) {
         Users user = this.userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
 
-        if (user.getQuotaResetDate() == null || !user.getQuotaResetDate().equals(LocalDate.now())) {
-            user.setDailyQuotaUsed(0);
-            user.setQuotaResetDate(LocalDate.now());
+        normalizeUserTierAndQuota(user);
+
+        int maxInputChars = user.getTier() == UserTier.PRO ? PRO_MAX_INPUT_CHARS : FREE_MAX_INPUT_CHARS;
+        if (request.rawContent() == null || request.rawContent().trim().length() < 20) {
+            throw new InvalidDocumentException("Nội dung tài liệu phải có tối thiểu 20 ký tự");
+        }
+        if (request.rawContent().length() > maxInputChars) {
+            throw new InvalidDocumentException(
+                    "Nội dung vượt quá giới hạn " + maxInputChars + " ký tự của gói " + user.getTier().name()
+            );
+        }
+        if (request.referenceContext() != null && request.referenceContext().length() > MAX_REFERENCE_CONTEXT_CHARS) {
+            throw new InvalidDocumentException(
+                    "Ngữ cảnh bổ sung không được vượt quá " + MAX_REFERENCE_CONTEXT_CHARS + " ký tự"
+            );
+        }
+
+        int maxConcurrent = user.getTier() == UserTier.PRO ? PRO_MAX_CONCURRENT : FREE_MAX_CONCURRENT;
+        long activeCount = this.aiJobsRepository.countByUserIdAndStatusIn(userId, ACTIVE_STATUSES);
+        if (activeCount >= maxConcurrent) {
+            throw new TooManyConcurrentJobsException(
+                    "Bạn đang có tối đa " + maxConcurrent + " tài liệu đang xử lý đồng thời. Vui lòng chờ hoàn tất."
+            );
         }
 
         int limit = user.getTier() == UserTier.PRO ? proDailyLimit : freeDailyLimit;

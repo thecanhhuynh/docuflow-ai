@@ -2,6 +2,7 @@ package com.docuflow.controller;
 
 
 import com.docuflow.domain.enums.JobStatus;
+import com.docuflow.domain.enums.JobType;
 import com.docuflow.dto.CreateJobRequest;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.dto.JobStatsResponse;
@@ -12,9 +13,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 
 @RestController
@@ -49,6 +52,22 @@ public class JobController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody CreateJobRequest request) {
         if (asyncEnabled){
+            JobResponse response = this.jobService.createJobAsync(principal.userId(), request);
+            return ResponseEntity.accepted().body(response);
+        }
+        return ResponseEntity.ok(jobService.createJobSync(principal.userId(), request));
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<JobResponse> uploadJob(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("jobType") JobType jobType,
+            @RequestParam(value = "referenceContext", required = false) String referenceContext) {
+        CreateJobRequest request = this.jobService.prepareUploadRequest(
+                principal.userId(), file, jobType, referenceContext
+        );
+        if (asyncEnabled) {
             JobResponse response = this.jobService.createJobAsync(principal.userId(), request);
             return ResponseEntity.accepted().body(response);
         }

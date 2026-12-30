@@ -9,6 +9,8 @@ import com.docuflow.domain.enums.UserTier;
 import com.docuflow.dto.CreateJobRequest;
 import com.docuflow.dto.JobResponse;
 import com.docuflow.pojo.Users;
+import com.docuflow.repository.TokenBlacklistRepository;
+import com.docuflow.repository.UserRepository;
 import com.docuflow.security.JwtAuthenticationFilter;
 import com.docuflow.security.JwtService;
 import com.docuflow.security.OAuth2SuccessHandler;
@@ -20,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -27,10 +30,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,6 +58,12 @@ class JobControllerAsyncTest {
     private JobService jobService;
 
     @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private TokenBlacklistRepository tokenBlacklistRepository;
+
+    @MockitoBean
     private OAuth2SuccessHandler oAuth2SuccessHandler;
 
     @MockitoBean
@@ -67,6 +78,8 @@ class JobControllerAsyncTest {
         user.setEmail("user@docuflow.ai");
         user.setRole(Role.USER);
         user.setTier(UserTier.PRO);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(tokenBlacklistRepository.findById(anyString())).thenReturn(Optional.empty());
         String token = jwtService.generateToken(user);
         userCookie = new Cookie("DOCUFLOW_TOKEN", token);
     }
@@ -103,5 +116,32 @@ class JobControllerAsyncTest {
 
         verify(jobService).createJobAsync(eq(1L), any(CreateJobRequest.class));
         verify(jobService, never()).createJobSync(any(), any());
+    }
+
+    @Test
+    void uploadJob_WhenAsyncEnabled_ShouldReturn202Accepted() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "resume.pdf", "application/pdf",
+                "Java Spring Boot backend developer".getBytes()
+        );
+        CreateJobRequest extractedReq = new CreateJobRequest(
+                "resume.pdf", "Java Spring Boot backend developer", JobType.CV_SCORING, "JD Java"
+        );
+        JobResponse queuedResponse = new JobResponse(
+                "job-upload-1", "resume.pdf", JobType.CV_SCORING, JobStatus.QUEUED,
+                0, null, null, Instant.now(), null, null
+        );
+        when(jobService.prepareUploadRequest(eq(1L), any(), eq(JobType.CV_SCORING), eq("JD Java")))
+                .thenReturn(extractedReq);
+        when(jobService.createJobAsync(1L, extractedReq)).thenReturn(queuedResponse);
+
+        mockMvc.perform(multipart("/api/jobs/upload")
+                        .file(file)
+                        .param("jobType", "CV_SCORING")
+                        .param("referenceContext", "JD Java")
+                        .cookie(userCookie))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value("job-upload-1"))
+                .andExpect(jsonPath("$.status").value("QUEUED"));
     }
 }
